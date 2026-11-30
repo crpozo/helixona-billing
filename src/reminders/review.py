@@ -79,11 +79,11 @@ def samples(policy, today=None):
     deadline = today + timedelta(days=int(policy.get('deadline_days', 14)))
     base = {'patient': 'DOE, JANE', 'check_number': '12345678', 'check_date': '11/02/2026', 'amount': '250.00', 'dos': '10/01/2026'}
     out = []
+    # One wording for every case (the clinic's, 2026-11-30); only the
+    # subject of the later e-mails says "Reminder".
     for label, extra, action in (
-            ('Check not cashed · card on file · first notice', {'cashed': False, 'card_on_file': True}, 'first'),
-            ('Check not cashed · NO card on file', {'cashed': False, 'card_on_file': False}, 'first'),
-            ('Check already cashed by the patient', {'cashed': True, 'card_on_file': True}, 'first'),
-            ('Final notice', {'cashed': False, 'card_on_file': True}, 'final')):
+            ('First notice', {'cashed': False}, 'first'),
+            ('Reminder (2nd and 3rd message)', {'cashed': False}, 'final')):
         subject, text = compose(policy, {**base, **extra}, deadline, action, str(policy.get('channel') or 'ohmd').lower())
         out.append((label, subject, text))
     return out
@@ -105,7 +105,7 @@ def review_workbook(rows, policy, today=None):
             ('As of', sm['as_of']), ('Sent from', sm['from']), ('', ''),
             ('Messages ready to send', sm['to_send']), ('  to this many different addresses', sm['patients']),
             ('  amount they cover', sm['to_send_amount']), ('  of them: the patient already cashed the check', sm['cashed']),
-            ('  of them: no card on file (the message says "billed", not "charged")', sm['no_card']),
+            ('  of them: eCW shows NO card on file (the message still mentions the card on file)', sm['no_card']),
             ('Cannot be messaged — to be called', sm['to_call']), ('  amount they cover', sm['to_call_amount']),
             ('Not due now (in the mail, already reminded, past the deadline)', sm['waiting']), ('', ''),
             ('The rules', ''),

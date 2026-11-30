@@ -101,6 +101,23 @@ patients who have not opted out; an opted-out patient will show as a failed
 send. OhMD also sells an HTTP API (API key, webhooks) that would replace
 the clicking — it needs a key and its endpoint reference from OhMD.
 
+## The clinic's wording (2026-11-30)
+
+The message is the clinic's own text, received 2026-11-30, in
+`data/patient_check_reminder.json` (`body`, used on both channels). The bot
+fills `{first_name}`, `{insurance}`, `{check_number}`, `{check_date}` and
+`{amount}` and changes nothing else. One wording for every case: a cashed
+check and a patient without a card on file get the same text (option 2
+covers the cashed check). The deadline is now **7 days** after the first
+notice, as the message says. Later e-mails carry "Reminder:" in the subject;
+in OhMD the same text is sent again.
+
+The earlier per-case sentences (`card_sentence`, `no_card_sentence`, the
+cashed wording) are gone from the file. eCW's *card on file* is still read
+and shown on the tab: the text tells every patient the agreement authorizes
+a charge to the card on file, and for a patient with none on file that is a
+call for the clinic to make before the deadline passes.
+
 ## Stages
 
 | stage | meaning |

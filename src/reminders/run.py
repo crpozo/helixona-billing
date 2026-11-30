@@ -265,6 +265,7 @@ def compose(policy, row, deadline, action='first', channel='email'):
     vals = {
         'first_name': first_name(row.get('patient')),
         'clinic': policy.get('clinic', 'Helixona'),
+        'insurance': policy.get('insurance', 'Blue Shield of California'),
         'check_number': row.get('check_number', ''),
         'check_date': row.get('check_date', '') or 'not shown',
         'amount': row.get('amount', ''),

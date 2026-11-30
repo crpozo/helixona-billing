@@ -115,33 +115,40 @@ class FoundOnTheFirstRealRun(unittest.TestCase):
 
 
 class TheMessage(unittest.TestCase):
-    def test_it_names_the_check_the_amount_and_the_deadline(self):
+    """The clinic's own wording, received 2026-11-30: sent as written, the
+    bot only fills the patient's name and the check's details."""
+
+    def test_it_is_the_clinics_text_with_the_checks_details_filled_in(self):
         row = run.patient_checks([eob()])[0]
-        subject, text = run.compose(POLICY, row, date(2026, 11, 26))
-        self.assertIn('Blue Shield', subject)
-        for piece in ('Hello Jane,', '31401901', '$257.09', '10/20/2026', 'November 26, 2026', 'card we have on file'):
+        subject, text = run.compose(POLICY, row, date(2026, 11, 19))
+        self.assertEqual(subject, 'Your insurance payment for services at Helixona')
+        for piece in ('Dear Jane,', 'Insurance Company: Blue Shield of California', 'Check Number: 31401901',
+                      'Date Issued: 10/20/2026', 'Payment Amount: $257.09',
+                      'within 7 days of receiving your insurance check',
+                      '1. Bring us the check (Preferred).', '"Pay to the Order of Helixona"',
+                      '4. Pay with a credit card.', 'A 3% processing fee may apply',
+                      'your agreement authorizes us to process the outstanding payment using your credit card on file',
+                      'billingsupport@helixona.com', 'With warmth and gratitude,', 'The Helixona Team',
+                      'Restoring Humanity to Healthcare'):
             self.assertIn(piece, text)
         self.assertNotIn('{', text)
+        self.assertTrue(text.startswith('Dear Jane,'))
+        self.assertTrue(text.rstrip().endswith('Restoring Humanity to Healthcare'))
 
-    def test_a_cashed_check_asks_for_the_payment_not_the_check(self):
-        row = run.patient_checks([eob(status='Check Cashed')])[0]
-        _, text = run.compose(POLICY, row, date(2026, 11, 26))
-        self.assertIn('has been cashed', text)
-        self.assertNotIn('Bring or mail the check', text)
-
-    def test_no_card_on_file_means_no_promise_to_charge_one(self):
+    def test_one_wording_for_every_case_and_every_channel(self):
         row = run.patient_checks([eob()])[0]
-        _, text = run.compose(POLICY, {**row, 'card_on_file': False}, date(2026, 11, 26))
-        self.assertNotIn('card we have on file', text)
-        self.assertIn('billed to you as a patient balance', text)
-        self.assertNotIn('{', text)
-        # Not read is not "no card": the card sentence stays.
-        self.assertIn('card we have on file', run.compose(POLICY, row, date(2026, 11, 26))[1])
-        self.assertIn('card we have on file', run.compose(POLICY, {**row, 'card_on_file': True}, date(2026, 11, 26))[1])
+        text = run.compose(POLICY, row, date(2026, 11, 19))[1]
+        self.assertEqual(run.compose(POLICY, {**row, 'cashed': True}, date(2026, 11, 19))[1], text)
+        self.assertEqual(run.compose(POLICY, {**row, 'card_on_file': False}, date(2026, 11, 19))[1], text)
+        self.assertEqual(run.compose(POLICY, row, date(2026, 11, 19), 'first', 'ohmd')[1], text)
+        self.assertEqual(run.compose(POLICY, row, date(2026, 11, 19), 'final', 'ohmd')[1], text)
 
-    def test_the_final_notice_says_so(self):
+    def test_a_later_email_says_reminder_in_its_subject(self):
         row = run.patient_checks([eob()])[0]
-        self.assertTrue(run.compose(POLICY, row, date(2026, 11, 26), 'final')[0].startswith('Final notice'))
+        self.assertTrue(run.compose(POLICY, row, date(2026, 11, 19), 'final')[0].startswith('Reminder:'))
+
+    def test_the_deadline_is_the_seven_days_of_the_message(self):
+        self.assertEqual(POLICY['deadline_days'], 7)
 
     def test_first_names(self):
         self.assertEqual([run.first_name(n) for n in ('DOE, JANE A', 'Jane Doe', '')], ['Jane', 'Jane', 'there'])
@@ -249,7 +256,7 @@ class TheRun(unittest.TestCase):
         self.assertEqual([s[0] for s in sent], [['jane.d@example.com']])
         it = items['31401901']
         self.assertEqual((it['stage'], it['reminders_sent'], it['deadline'], it['last_reminder_at']),
-                         ('reminded', 1, '2026-11-26', '2026-11-12'))
+                         ('reminded', 1, '2026-11-19', '2026-11-12'))
         # The same day again: nothing more goes out.
         out2, _, sent2 = self._run({'send': True}, self.CONTACTS, prev=[it])
         self.assertEqual(sent2, [])
@@ -293,15 +300,6 @@ class ThroughOhMD(unittest.TestCase):
         got = ecw.identity_in("Patient Hub\nDOE, Jane\nJan 2, 1980 (46 yo F)\nAcc No. 10263\n1 Main St\n555-010-0199\n01/02/1980\nAccount No: 10263")
         self.assertEqual(got, {'acct_no': '10263', 'dob': '01/02/1980'})
 
-    def test_the_wording_for_a_conversation_is_short_and_has_no_subject_line(self):
-        row = {**run.patient_checks([eob()])[0], 'card_on_file': False}
-        _, text = run.compose(POLICY, row, date(2026, 11, 26), 'first', 'ohmd')
-        self.assertTrue(text.startswith('Hello Jane, this is Helixona Billing.'))
-        self.assertIn('billed to you as a patient balance', text)
-        self.assertNotIn('{', text)
-        self.assertLess(len(text), 900)
-        self.assertTrue(run.compose(POLICY, row, date(2026, 11, 26), 'final', 'ohmd')[1].startswith('FINAL NOTICE.'))
-
     def _run(self, body, status='sent', prev=()):
         calls = []
         fake = mock.Mock()
@@ -318,7 +316,8 @@ class ThroughOhMD(unittest.TestCase):
 
     def test_a_test_types_the_message_and_sends_nothing(self):
         out, items, calls, mailed = self._run({'ohmd_test': True})
-        self.assertEqual(calls, [('31401901', False, 'Hello Jane, this is ')])
+        self.assertEqual([(c[0], c[1]) for c in calls], [('31401901', False)])
+        self.assertTrue(calls[0][2].startswith('Dear Jane,'))
         it = items['31401901']
         self.assertEqual((it['ohmd_status'], it['reminders_sent'], it['channel']), ('typed', 0, 'ohmd'))
         self.assertEqual((out['sent'], mailed), (0, []))
@@ -327,7 +326,7 @@ class ThroughOhMD(unittest.TestCase):
         out, items, calls, mailed = self._run({'send': True})
         self.assertEqual([(c[0], c[1]) for c in calls], [('31401901', True)])
         it = items['31401901']
-        self.assertEqual((it['ohmd_status'], it['reminders_sent'], it['stage'], it['deadline']), ('sent', 1, 'reminded', '2026-11-26'))
+        self.assertEqual((it['ohmd_status'], it['reminders_sent'], it['stage'], it['deadline']), ('sent', 1, 'reminded', '2026-11-19'))
         self.assertEqual(mailed, [], 'no e-mail on the OhMD channel')
 
     def test_a_patient_not_proven_or_not_found_is_owed_not_counted(self):
@@ -338,7 +337,7 @@ class ThroughOhMD(unittest.TestCase):
     def test_without_send_or_a_test_ohmd_is_not_even_opened(self):
         out, items, calls, _ = self._run({})
         self.assertEqual(calls, [])
-        self.assertIn('Hello Jane', items['31401901']['draft_text'])
+        self.assertIn('Dear Jane,', items['31401901']['draft_text'])
 
     def test_the_sender_never_presses_send_in_a_test_and_never_uses_the_notes_box(self):
         src = _read('src/reminders/ohmd.py')
@@ -363,8 +362,8 @@ class TheReviewList(unittest.TestCase):
         from src.reminders import review
         to_send, to_call, waiting, sm = review.review_lists(self.ROWS, {**POLICY, 'channel': 'email'}, TODAY)
         self.assertEqual([(r[0], r[1], r[10], r[11]) for r in to_send], [('DOE, JANE', 'jane.d@example.com', 'NO', 'First notice')])
-        self.assertIn('billed to you as a patient balance', to_send[0][14])
-        self.assertEqual(to_send[0][12], '11/26/2026')
+        self.assertIn('Dear Jane,', to_send[0][14])
+        self.assertEqual(to_send[0][12], '11/19/2026')
         self.assertEqual([(r[0], r[8]) for r in to_call], [('ROE, MARY', 'yes')])
         self.assertIn('not looked up in eCW yet', to_call[0][9])
         self.assertEqual([r[0] for r in waiting], ['POE, ANN'])
@@ -378,8 +377,8 @@ class TheReviewList(unittest.TestCase):
         self.assertEqual(wb.sheetnames, ['Summary', 'To send', 'To call', 'Not due now', 'Message wording'])
         row = [c.value for c in wb['To send'][2]]
         self.assertEqual(row[:2], ['DOE, JANE', 'jane.d@example.com'])
-        self.assertIn('Hello Jane,', row[14])
-        self.assertEqual(wb['Message wording'].max_row, 5)
+        self.assertIn('Dear Jane,', row[14])
+        self.assertEqual(wb['Message wording'].max_row, 3)
         self.assertIn('Nothing has been sent', ' '.join(str(c.value) for c in wb['Summary']['A']))
 
     def test_on_the_ohmd_channel_it_lists_who_can_be_proven_there(self):
@@ -387,7 +386,7 @@ class TheReviewList(unittest.TestCase):
         rows = [{**self.ROWS[0], 'email': '', 'acct_no': '10263'}, self.ROWS[1]]
         to_send, to_call, _, sm = review.review_lists(rows, POLICY, TODAY)
         self.assertEqual([(r[0], r[1]) for r in to_send], [('DOE, JANE', 'OhMD conversation (account no. 10263)')])
-        self.assertTrue(to_send[0][14].startswith('Hello Jane, this is Helixona Billing.'))
+        self.assertTrue(to_send[0][14].startswith('Dear Jane,'))
         self.assertEqual([r[0] for r in to_call], ['ROE, MARY'])
         self.assertEqual(sm['channel'], 'ohmd')
 
