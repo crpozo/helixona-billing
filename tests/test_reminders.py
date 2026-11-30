@@ -416,10 +416,12 @@ class Wiring(unittest.TestCase):
         import dashboard
         block = re.search(r'ACTIONS\.reminders = \[(.*?)\];', dashboard.DASHBOARD_HTML, re.S).group(1)
         cards = block.split("{icon:")[1:]
-        self.assertEqual(len(cards), 3)
+        self.assertEqual(len(cards), 4)
         sending = [c for c in cards if 'send: true' in c]
-        self.assertEqual(len(sending), 1)
-        self.assertIn('confirm:', sending[0])
+        self.assertEqual(len(sending), 2, 'the pilot of 5 and the full send')
+        for c in sending:
+            self.assertIn('confirm:', c)
+        self.assertIn('limit: 5', sending[0])
         self.assertIn('if (a.confirm && !confirm(a.confirm)) return;', dashboard.DASHBOARD_HTML)
 
     def test_the_unit_and_the_contact_file(self):
