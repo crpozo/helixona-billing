@@ -47,6 +47,9 @@ S3_PREFIX = 'eobs'
 DIAG_DIR = '/tmp'
 
 # Page text that means the results list is empty rather than unparsed.
+# Seconds the portal gets to answer a search before it is pressed again.
+RESULTS_TIMEOUT = 90
+
 NO_RESULTS_MARKERS = ("couldn't find any claims", "couldn’t find any claims",
                       "we couldn't find", "we couldn’t find")
 
@@ -222,8 +225,33 @@ def _apply_filters(page, since, include_zero=False):
     except Exception:
         page.click('button[type="submit"]', timeout=5000)
     logger.info("  ✅ Search")
-    if not _wait_for(page, lambda: _row_count(page) > 0, timeout=20):
-        time.sleep(1.5)  # a "no results" answer has no rows; give the message a moment
+    _wait_results(page)
+
+
+def _no_results(page):
+    try:
+        return any(m in page.inner_text('body').lower() for m in NO_RESULTS_MARKERS)
+    except Exception:
+        return False
+
+
+def _wait_results(page, timeout=RESULTS_TIMEOUT):
+    """Wait for the search to answer: rows, or the portal's "no claims"
+    message. A wide date range takes the portal well over 20 s (2026-11-30:
+    the list was read empty while it was still loading)."""
+    return _wait_for(page, lambda: _row_count(page) > 0 or _no_results(page), timeout=timeout, poll=0.5)
+
+
+def _search_again(page):
+    """One more press of Search when the first answer never came."""
+    try:
+        page.click('button:has-text("Search")', timeout=5000)
+    except Exception:
+        try:
+            page.click('button[type="submit"]', timeout=5000)
+        except Exception:
+            return False
+    return _wait_results(page)
 
 
 def _read_table(page):
@@ -703,17 +731,27 @@ def run_eob_capture(page, aws_client, body):
     refreshed, changed = 0, []
     captured_checks, failed_checks = [], []
     stop = False
+    unread = False  # the search never answered: nothing below was looked at
     while not stop:
         _back_to_results(page)
         rows, hdrs, raw = _visible_results(page)
+        if not rows and pages == 0 and not _no_results(page):
+            logger.warning("  ⚠️ the results list did not load — pressing Search once more")
+            _search_again(page)
+            rows, hdrs, raw = _visible_results(page)
         if not rows and pages == 0:
-            body = page.inner_text('body')
-            if any(m in body.lower() for m in NO_RESULTS_MARKERS):
+            if _no_results(page):
                 logger.info("  portal reports no claims for these filters")
             else:
+                try:
+                    said = re.sub(r'\s+', ' ', page.inner_text('body'))[-400:]
+                except Exception:
+                    said = ''
                 logger.warning(f"  ⚠️ no rows parsed. headers seen: {hdrs[:20]}; "
                                f"raw rows: {len(raw)}; first raw: {raw[0]['cells'][:12] if raw else None}")
+                logger.warning(f"  the page ends with: {said!r}")
                 _shot(page, 'results_unparsed')
+                unread = True
             break
         rows_seen = max(rows_seen, len(rows))
         if pages == 0:
@@ -804,6 +842,12 @@ def run_eob_capture(page, aws_client, body):
         if not found_new:
             break
 
+    if unread:
+        logger.error("❌ Blue Shield: logged in, but the results list never loaded — no check was read "
+                     "or refreshed this run; what is on file stands. Run it again.")
+        return {'ok': False, 'reason': 'logged in, but the results list did not load — run it again',
+                'captured': 0, 'skipped': 0, 'failed': 0, 'refreshed': 0, 'status_changed': [],
+                'checks': 0, 'rows': 0, 'captured_checks': [], 'failed_checks': []}
     logger.info(f"═══ Remittance complete: {captured} captured · {skipped} already on file · {failed} failed "
                 f"· {len(seen)} check(s) seen over {pages + 1} page(s)"
                 + (f" · {refreshed} status(es) asked again, {len(changed)} now cashed or voided" if refresh else '')
