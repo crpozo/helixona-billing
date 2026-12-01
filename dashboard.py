@@ -101,6 +101,10 @@ def is_admin():
 # minutes — four digits are ten thousand guesses. The host's own calls
 # (the systemd timers posting to 127.0.0.1) pass without it.
 DASHBOARD_PIN = os.environ.get('DASHBOARD_PIN', '2201').strip()
+# The bots' screens (noVNC) are on their own ports, which the PIN does not
+# guard, so their password stays. With VNC_PASSWORD in .env a person past the
+# PIN is connected without typing it (the operator, 2026-12-01).
+VNC_PASSWORD = os.environ.get('VNC_PASSWORD', '').strip()
 PIN_COOKIE = 'hx_pin'
 PIN_HOURS = 12
 PIN_MAX_TRIES = 5
@@ -1533,6 +1537,8 @@ window.scrollToEl = function(sel){
         window.activeBot = 'submissions';
 
         const BOT_NOVNC = {{ bot_novnc | tojson }};
+        const VNC_PW = {{ vnc_password | tojson }};
+        const vncPw = () => VNC_PW ? '&password=' + encodeURIComponent(VNC_PW) : '';
         const BOT_NAMES = {{ bot_names | tojson }};
         renderActions(window.activeBot);
 
@@ -1543,7 +1549,7 @@ window.scrollToEl = function(sel){
             // pointing every tab at 6080 would show the submissions bot's
             // screen while claiming to show another's.
             const vnc = document.getElementById('novnc-link');
-            if (vnc) vnc.href = `http://54.189.175.233:${BOT_NOVNC[bot]}/vnc.html`;
+            if (vnc) vnc.href = `http://54.189.175.233:${BOT_NOVNC[bot]}/vnc.html` + (VNC_PW ? '?autoconnect=true&resize=scale' + vncPw() : '');
             if (typeof syncLiveScreen === 'function') syncLiveScreen();
             // Tab styling
             document.querySelectorAll('#bot-tabs .subtab').forEach(el => {
@@ -1858,7 +1864,7 @@ window.scrollToEl = function(sel){
         function liveScreenUrl() {
             const bot = window.activeBot || 'submissions';
             const port = BOT_NOVNC[bot] || 6080;
-            return `http://54.189.175.233:${port}/vnc.html?autoconnect=true&resize=scale&reconnect=true`;
+            return `http://54.189.175.233:${port}/vnc.html?autoconnect=true&resize=scale&reconnect=true` + vncPw();
         }
         function syncLiveScreen() {
             const panel = document.getElementById('live-screen');
@@ -3381,6 +3387,7 @@ def dashboard():
         state_labels=STATE_LABELS,
         pipeline_stages=PIPELINE_STAGES,
         bot_novnc={k: v['novnc_port'] for k, v in BOT_ROUTING.items()},
+        vnc_password=VNC_PASSWORD,
         bot_names={k: v['name'] for k, v in BOT_ROUTING.items()})
 
 

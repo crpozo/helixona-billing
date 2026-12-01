@@ -87,5 +87,31 @@ class AnOpenPageDoesNotSitThereEmpty(unittest.TestCase):
             self.assertLess(src.index('window.fetch = async function'), src.index("fetch('/api/"))
 
 
+
+
+class VncPassword(unittest.TestCase):
+    """The screens keep their password; the page past the PIN fills it in."""
+
+    def test_the_password_is_only_in_the_page_past_the_pin(self):
+        import dashboard
+        old = dashboard.VNC_PASSWORD
+        dashboard.VNC_PASSWORD = 'screen-pw-for-test'
+        try:
+            c = dashboard.app.test_client()
+            away = {'REMOTE_ADDR': '203.0.113.9'}
+            r = c.get('/', environ_base=away)
+            self.assertNotIn(b'screen-pw-for-test', r.data)
+            self.assertNotEqual(r.status_code, 200)
+            r = c.get('/', environ_base={'REMOTE_ADDR': '127.0.0.1'})
+            self.assertIn(b'const VNC_PW = "screen-pw-for-test"', r.data)
+        finally:
+            dashboard.VNC_PASSWORD = old
+
+    def test_without_it_the_links_are_as_before(self):
+        import dashboard
+        r = dashboard.app.test_client().get('/', environ_base={'REMOTE_ADDR': '127.0.0.1'})
+        self.assertIn(b'const VNC_PW = ""', r.data)
+
+
 if __name__ == '__main__':
     unittest.main()
