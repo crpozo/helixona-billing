@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>html{color-scheme:dark}body{margin:0}[hidden]{display:none!important}</style>
+<title>Helixona Bot Architecture</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one screen, a scale model of the billing floor. Title top-left, one small card top-right,
+   the bot picker along the bottom. Single night look by choice: the floor after hours, lit by the bots' own screens. */
+:root {
+  color-scheme: dark;
+  --bg: #0a0f1e; --card: rgba(17, 24, 42, .94); --fg: #e9eef8; --muted: #93a0b8; --line: rgba(150, 175, 220, .22);
+  --read: #6fb1ff; --write: #f4c95d;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--fg); font: 14px/1.45 var(--body); overflow: hidden; }
+.stage { position: relative; height: 100%; overflow: hidden; background: var(--bg); }
+canvas#gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+canvas#gl:active { cursor: grabbing; }
+#labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 1; isolation: isolate; }
+.lbl { position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer; white-space: nowrap;
+  font: 600 13px/1 var(--body); color: var(--fg); background: rgba(12, 18, 33, .88); border: 1px solid var(--line);
+  border-radius: 4px; padding: 5px 8px; will-change: transform; transition: opacity .2s; }
+.ic { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.lbl, .chip { display: inline-flex; align-items: center; gap: 6px; }
+.card h2 .ic { width: 18px; height: 18px; align-self: center; }
+.lbl.quiet { font-weight: 500; color: var(--muted); }
+.lbl.dim { opacity: .35; }
+.lbl .ic, .chip .ic, .card h2 .ic { color: var(--c, currentColor); }
+.lbl.on { background: var(--c, var(--fg)); color: #0a0f1e; border-color: var(--c, var(--fg)); }
+.lbl.on .ic { color: #0a0f1e; }
+.lbl:focus-visible, .chip:focus-visible { outline: 2px solid var(--read); outline-offset: 2px; }
+
+.head, .card, .dock { z-index: 5; }
+.head { position: absolute; top: 0; left: 0; pointer-events: none;
+  padding-top: 20px; padding-left: max(20px, env(safe-area-inset-left, 0px)); padding-right: max(20px, env(safe-area-inset-right, 0px)); }
+h1 { font: 600 clamp(20px, 2.4vw, 28px)/1.15 var(--body); letter-spacing: -.01em; margin: 0; }
+.head p { margin: 4px 0 0; color: var(--muted); }
+
+.card { position: absolute; top: 20px; right: max(20px, env(safe-area-inset-right, 0px)); width: 300px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px;
+  box-shadow: 0 12px 30px -14px rgba(0, 0, 0, .7); backdrop-filter: blur(8px); display: grid; gap: 10px; }
+.card h2 { font: 600 18px/1.2 var(--body); margin: 0; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.card h2 small { font: 500 12px/1 var(--body); color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 3px 6px; }
+.card p { margin: 0; color: #c5cfe2; }
+.card dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+.card dt { color: var(--muted); }
+.card dd { margin: 0; min-width: 0; }
+.key { display: flex; gap: 16px; flex-wrap: wrap; color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); padding-top: 10px; }
+.key i { display: inline-block; width: 18px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; background: var(--read); }
+.key i.w { background: var(--write); }
+.w { color: var(--write); }
+
+.dock { position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 6px; align-items: center;
+  padding-block: 12px calc(16px + env(safe-area-inset-bottom, 0px));
+  padding-left: max(20px, env(safe-area-inset-left, 0px)); padding-right: max(20px, env(safe-area-inset-right, 0px));
+  overflow-x: auto; scrollbar-width: none; }
+.dock::-webkit-scrollbar { display: none; }
+.chip { flex: none; font: 500 13px/1 var(--body); color: var(--fg); background: var(--card); border: 1px solid var(--line);
+  border-radius: 6px; padding: 9px 12px; cursor: pointer; }
+.chip:hover { border-color: var(--c, #9aa3ae); }
+.chip[aria-pressed="true"] { border-color: var(--c, var(--fg)); background: color-mix(in srgb, var(--c, #e9eef8) 22%, #111a2e); }
+.chip.tour { margin-left: auto; color: var(--muted); }
+.fallback { position: absolute; left: 20px; top: 90px; max-width: 40ch; color: var(--muted); }
+.no3d #labels { display: none; }
+
+@media (max-width: 760px) {
+  .head p { display: none; }
+  .card { top: auto; bottom: 62px; left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); width: auto; padding: 12px 14px; }
+  .chip.tour { margin-left: 0; }
+  .lbl { font-size: 12px; padding: 4px 6px; }
+}
+</style>
+</head>
+<body>
+
+<div class="stage" id="stage">
+  <canvas id="gl" aria-label="3D model of the Helixona billing bots. Drag to rotate, scroll to zoom."></canvas>
+  <div id="labels"></div>
+  <header class="head">
+    <h1>Helixona billing bots</h1>
+    <p>Seven bots, one server. Select one to see what it touches.</p>
+  </header>
+  <aside class="card" id="card" aria-live="polite"></aside>
+  <nav class="dock" id="dock" aria-label="Bots">
+    <button class="chip" id="chip-all" type="button" aria-pressed="true">All</button>
+  </nav>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function () {
+  'use strict';
+  var BOTS = [
+    { id: 'intake', color: '#5bb8ff', name: 'Intake', what: 'Submits new claims to Blue Shield.', reads: ['ecw'], writes: ['sympli', 'ecw'], wnote: 'SympliSend submission, eCW claim status' },
+    { id: 'followup', color: '#5fe0bf', name: 'Follow-up', what: 'Resubmits claims Blue Shield sent back.', reads: ['ecw'], writes: ['sympli', 'ecw'], wnote: 'SympliSend resubmission, eCW claim status' },
+    { id: 'priority', color: '#ffa94d', name: 'Priority', what: 'Ranks open claims by age, P1 to P4.', reads: ['ecw'], writes: ['ecw'], wnote: 'Can create missing claims in eCW' },
+    { id: 'denials', color: '#ff6b7d', name: 'Denials', what: 'Reads each denial reason and proposes the SOP action.', reads: ['ecw'], writes: [], wnote: '' },
+    { id: 'posting', color: '#f4c95d', name: 'Posting', tag: 'In testing', what: 'Enters insurance payments in eCW from the EOB.', reads: ['bsc', 'sharepoint', 'bank'], writes: ['ecw'], wnote: 'eCW payments, one check at a time' },
+    { id: 'remit', color: '#b693ff', name: 'Remittance', what: 'Matches Blue Shield checks with deposits and eCW.', reads: ['bsc', 'sharepoint', 'ecw'], writes: [], wnote: '' },
+    { id: 'reminders', color: '#ff8fd0', name: 'Reminders', tag: 'Pilot', what: 'Reminds patients who received the clinic\'s check.', reads: ['bsc', 'ecw'], writes: ['ohmd'], wnote: 'OhMD messages to patients' }
+  ];
+  var SYSTEMS = [
+    { id: 'ecw', name: 'eCW', deg: 128, what: 'Patients, claims and payments.' },
+    { id: 'sympli', name: 'SympliSend', deg: 26, what: 'Delivers claim documents to Blue Shield.' },
+    { id: 'bsc', name: 'Blue Shield', deg: 286, what: 'Provider portal: checks, EOBs, claim status.' },
+    { id: 'sharepoint', name: 'SharePoint', deg: 238, what: 'Scanned checks and the deposit tracker.' },
+    { id: 'bank', name: 'Bank', deg: 190, what: 'Monthly statement, uploaded by a person.' },
+    { id: 'ohmd', name: 'OhMD', deg: 338, what: 'Patient messaging.' },
+    { id: 'team', name: 'Dashboard', deg: 78, what: 'Where the billing team starts runs and reviews results.' }
+  ];
+  var ICONS = {
+    intake: '<path d="M21 3 10 14"/><path d="M21 3l-7 18-4-7-7-4z"/>',
+    followup: '<path d="M21 4v6h-6"/><path d="M19.5 15a8 8 0 1 1-1.9-8.3L21 10"/>',
+    priority: '<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>',
+    denials: '<circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6M9 9l6 6"/>',
+    posting: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 12h.01M18 12h.01"/>',
+    remit: '<path d="M8.5 11.5l3 3L20 5"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>',
+    reminders: '<path d="M18 9a6 6 0 0 0-12 0c0 6-2.5 8-2.5 8h17S18 15 18 9"/><path d="M13.7 20a2 2 0 0 1-3.4 0"/>'
+  };
+  function icon(id) { return ICONS[id] ? '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[id] + '</svg>' : ''; }
+  var byId = { core: { id: 'core', name: 'Server', what: 'One AWS server runs all seven bots and keeps the results, files and passwords.' } };
+  BOTS.concat(SYSTEMS).forEach(function (n) { byId[n.id] = n; });
+
+  var stage = document.getElementById('stage'), card = document.getElementById('card'),
+      dock = document.getElementById('dock'), labelsEl = document.getElementById('labels');
+  var selected = null, tourTimer = null, scene3d = null;
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+  function names(ids) { return ids.map(function (i) { return byId[i].name; }).join(', '); }
+  var KEY = '<div class="key"><span><i></i>Reads (bot color)</span><span><i class="w"></i>Writes, approved by a person</span></div>';
+  function renderCard() {
+    var n = selected && byId[selected], h;
+    if (!n) {
+      h = '<h2>How it works</h2><p>Staff start a run from the dashboard. The bot opens its own browser and does the work the way a biller would.</p>' +
+          '<p>Bots read freely. Anything that changes eCW or reaches a patient needs a person\'s approval.</p>' + KEY;
+    } else if (n.reads) {
+      h = '<h2 style="--c:' + n.color + '">' + icon(n.id) + esc(n.name) + (n.tag ? '<small>' + esc(n.tag) + '</small>' : '') + '</h2><p>' + esc(n.what) + '</p><dl>' +
+          '<dt>Reads</dt><dd>' + esc(names(n.reads)) + '</dd>' +
+          '<dt>Writes</dt><dd' + (n.writes.length ? ' class="w">' + esc(n.wnote) : '>Nothing') + '</dd></dl>';
+    } else {
+      var users = BOTS.filter(function (b) { return b.reads.indexOf(n.id) >= 0 || b.writes.indexOf(n.id) >= 0; });
+      h = '<h2>' + esc(n.name) + '</h2><p>' + esc(n.what) + '</p>' +
+          (users.length ? '<dl><dt>Used by</dt><dd>' + esc(users.map(function (b) { return b.name; }).join(', ')) + '</dd></dl>' : '');
+    }
+    card.innerHTML = h;
+  }
+  function select(id, fromTour) {
+    selected = id || null;
+    if (!fromTour) stopTour();
+    Array.prototype.forEach.call(dock.querySelectorAll('.chip[data-id]'), function (c) {
+      c.setAttribute('aria-pressed', String(c.dataset.id === (selected || '')));
+    });
+    renderCard();
+    if (scene3d) scene3d.onSelect();
+  }
+  function stopTour() { if (tourTimer) { clearInterval(tourTimer); tourTimer = null; tourBtn.textContent = 'Play tour'; } }
+  document.getElementById('chip-all').dataset.id = '';
+  document.getElementById('chip-all').addEventListener('click', function () { select(null); });
+  BOTS.forEach(function (b) {
+    var c = document.createElement('button');
+    c.type = 'button'; c.className = 'chip'; c.id = 'chip-' + b.id; c.dataset.id = b.id; c.style.setProperty('--c', b.color); c.innerHTML = icon(b.id) + esc(b.name);
+    c.setAttribute('aria-pressed', 'false');
+    c.addEventListener('click', function () { select(selected === b.id ? null : b.id); });
+    dock.appendChild(c);
+  });
+  var tourBtn = document.createElement('button');
+  tourBtn.type = 'button'; tourBtn.className = 'chip tour'; tourBtn.id = 'tour'; tourBtn.textContent = 'Play tour';
+  tourBtn.addEventListener('click', function () {
+    if (tourTimer) { stopTour(); return; }
+    var i = 0; tourBtn.textContent = 'Stop tour'; select(BOTS[0].id, true);
+    tourTimer = setInterval(function () { i = (i + 1) % BOTS.length; select(BOTS[i].id, true); }, 6000);
+  });
+  dock.appendChild(tourBtn);
+
+  try { scene3d = build(); } catch (e) { scene3d = null; }
+  if (!scene3d) {
+    stage.classList.add('no3d');
+    var f = document.createElement('p'); f.className = 'fallback';
+    f.textContent = 'The 3D model needs WebGL, which is switched off in this browser. Use the buttons below to read about each bot.';
+    stage.appendChild(f);
+  }
+  renderCard();
+
+  function build() {
+    var T = window.THREE; if (!T) return null;
+    var canvas = document.getElementById('gl');
+    var renderer = new T.WebGLRenderer({ canvas: canvas, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
+    var BG = 0x0a0f1e, scene = new T.Scene();
+    scene.background = new T.Color(BG); scene.fog = new T.Fog(BG, 150, 330);
+    var camera = new T.PerspectiveCamera(26, 1, 1, 400);
+    scene.add(new T.HemisphereLight(0x9db4e8, 0x0a0e1a, 0.8));
+    var sun = new T.DirectionalLight(0xcfdcff, 0.9); sun.position.set(22, 34, 14); sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.radius = 4;
+    var sc = sun.shadow.camera; sc.left = -34; sc.right = 34; sc.top = 34; sc.bottom = -34; sc.near = 1; sc.far = 110;
+    scene.add(sun);
+
+    function mat(color, rough, metal) { return new T.MeshStandardMaterial({ color: color, roughness: rough === undefined ? 0.8 : rough, metalness: metal || 0 }); }
+    function box(w, h, d, m, x, y, z, parent) {
+      var o = new T.Mesh(new T.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true; parent.add(o); return o;
+    }
+    var M = { floor: mat(0x10172a, 0.95), plate: mat(0x1b2540, 0.85), wood: mat(0x3a4763, 0.6), leg: mat(0x0c111f, 0.5, 0.4),
+              dark: mat(0x0d1322, 0.4, 0.4), white: mat(0x9aa8c4, 0.6), steel: mat(0x55637f, 0.35, 0.7), board: mat(0x1a2440, 0.8) };
+
+    var ground = new T.Mesh(new T.PlaneGeometry(500, 500), M.floor); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+    var plate = new T.Mesh(new T.CylinderGeometry(13.2, 13.2, 0.2, 96), M.plate); plate.position.y = 0.1; plate.receiveShadow = true; plate.castShadow = true; scene.add(plate);
+    var FLOOR = 0.2;
+
+    function canvasTex(w, h, draw) {
+      var c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+      var t = new T.CanvasTexture(c); t.anisotropy = 4; return t;
+    }
+    function screenTex(seed, on, col) {      // a browser window, the way a bot's screen looks
+      return canvasTex(256, 160, function (g, w, h) {
+        g.fillStyle = '#0e1526'; g.fillRect(0, 0, w, h);
+        g.fillStyle = '#1d2942'; g.fillRect(0, 0, w, 22);
+        g.fillStyle = '#0e1526'; g.fillRect(44, 5, 150, 12);
+        ['#e0685f', '#e5b84a', '#6dbb63'].forEach(function (c, i) { g.fillStyle = c; g.beginPath(); g.arc(10 + i * 11, 11, 3.2, 0, 7); g.fill(); });
+        g.globalAlpha = on ? 0.9 : 0.35; g.fillStyle = col; g.fillRect(0, 22, 46, h);
+        for (var r = 0; r < 7; r++) {
+          g.globalAlpha = (on ? 1 : 0.4) * (r === (seed % 5) + 1 ? 1 : 0.38); g.fillStyle = r === (seed % 5) + 1 ? col : '#c9d6f2';
+          g.fillRect(56, 34 + r * 17, 60 + ((seed * 31 + r * 47) % 120), 8);
+        }
+      });
+    }
+    function signTex(text) {
+      return canvasTex(512, 256, function (g, w, h) {
+        g.fillStyle = '#1a2440'; g.fillRect(0, 0, w, h);
+        g.fillStyle = '#e9eef8'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        var size = 96; g.font = '600 ' + size + 'px "IBM Plex Sans", system-ui, sans-serif';
+        while (g.measureText(text).width > w - 60 && size > 30) { size -= 4; g.font = '600 ' + size + 'px "IBM Plex Sans", system-ui, sans-serif'; }
+        g.fillText(text, w / 2, h / 2 + 4);
+      });
+    }
+
+    // Server rack in the middle.
+    var rack = new T.Group(); rack.position.y = FLOOR; scene.add(rack);
+    var pick = [];
+    var cab = box(2.6, 5.2, 2.6, M.dark, 0, 2.6, 0, rack); cab.userData.id = 'core'; pick.push(cab);
+    var led = new T.MeshBasicMaterial({ color: 0x4cc36a }), leds = [];
+    for (var u = 0; u < 9; u++) {
+      [1.31, -1.31].forEach(function (z) {
+        box(2.2, 0.36, 0.04, M.steel, 0, 0.6 + u * 0.5, z, rack).castShadow = false;
+        var l = new T.Mesh(new T.BoxGeometry(0.07, 0.07, 0.02), led.clone()); l.position.set(-0.9, 0.6 + u * 0.5, z + (z > 0 ? 0.03 : -0.03)); rack.add(l); leds.push(l);
+      });
+    }
+
+    var RB = 9.2, RS = 20, pos = {}, labels = [], bots = {};
+    function polar(R, ang, y) { return new T.Vector3(Math.sin(ang) * R, y, Math.cos(ang) * R); }
+    function label(id, text, cls, at, color) {
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'lbl ' + cls; b.innerHTML = icon(id) + esc(text); b.id = 'lbl-' + id; if (color) b.style.setProperty('--c', color);
+      b.addEventListener('click', function () { select(selected === id ? null : id); });
+      labelsEl.appendChild(b); labels.push({ id: id, el: b, at: at });
+    }
+
+    // One desk with a monitor per bot; the screen faces out, toward whoever is watching.
+    BOTS.forEach(function (b, k) {
+      b.ang = k / BOTS.length * Math.PI * 2;
+      var g = new T.Group(); g.position.copy(polar(RB, b.ang, FLOOR)); g.rotation.y = b.ang; scene.add(g);
+      box(3.4, 0.12, 1.7, M.wood, 0, 1.5, 0, g);
+      [[-1.55, -0.7], [1.55, -0.7], [-1.55, 0.7], [1.55, 0.7]].forEach(function (p) { box(0.1, 1.44, 0.1, M.leg, p[0], 0.72, p[1], g); });
+      box(0.7, 0.04, 0.45, M.leg, 0, 1.58, -0.25, g);
+      box(0.12, 0.5, 0.08, M.leg, 0, 1.82, -0.3, g);
+      var bez = box(2.2, 1.3, 0.1, M.dark, 0, 2.6, -0.25, g); bez.userData.id = b.id; pick.push(bez);
+      var texOff = screenTex(k + 2, false, b.color), texOn = screenTex(k + 2, true, b.color);
+      var lamp = new T.PointLight(new T.Color(b.color), 1.6, 12, 2); lamp.position.set(0, 2.7, 1.2); g.add(lamp);
+      var scr = new T.Mesh(new T.PlaneGeometry(2.04, 1.16), new T.MeshBasicMaterial({ map: texOff }));
+      scr.position.set(0, 2.6, -0.195); g.add(scr); scr.userData.id = b.id; pick.push(scr);
+      box(1.3, 0.05, 0.42, M.white, -0.1, 1.59, 0.38, g);
+      box(0.22, 0.06, 0.34, M.white, 1.0, 1.59, 0.4, g);
+      var ring = new T.Mesh(new T.RingGeometry(2.5, 2.62, 64), new T.MeshBasicMaterial({ color: new T.Color(b.color), transparent: true, opacity: 0.35 }));
+      ring.rotation.x = -Math.PI / 2; ring.position.y = 0.012; g.add(ring);
+      pos[b.id] = polar(RB, b.ang, FLOOR);
+      bots[b.id] = { scr: scr, on: texOn, off: texOff, ring: ring, lamp: lamp };
+      label(b.id, b.name, 'bot', polar(RB, b.ang, FLOOR + 4.1), b.color);
+    });
+
+    // Outside systems: a sign on a low plinth, name printed on both faces.
+    SYSTEMS.forEach(function (s) {
+      s.ang = s.deg * Math.PI / 180;
+      var g = new T.Group(); g.position.copy(polar(RS, s.ang, 0)); g.rotation.y = s.ang; scene.add(g);
+      var big = s.id === 'ecw' ? 1.35 : 1;
+      box(4.6 * big, 0.25, 2.2, M.plate, 0, 0.125, 0, g);
+      [-1.6 * big, 1.6 * big].forEach(function (x) { box(0.12, 1.3, 0.12, M.leg, x, 0.9, 0, g); });
+      var tex = signTex(s.name), face = new T.MeshStandardMaterial({ map: tex, roughness: 0.85, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.55 });
+      var sign = new T.Mesh(new T.BoxGeometry(4 * big, 2 * big, 0.14), [M.board, M.board, M.board, M.board, face, face]);
+      sign.position.y = 1.5 + big; sign.castShadow = true; g.add(sign); sign.userData.id = s.id; pick.push(sign);
+      pos[s.id] = polar(RS - 1.2, s.ang, 0);
+    });
+    pos.core = new T.Vector3(0, FLOOR, 0);
+    label('core', 'Server', 'quiet', new T.Vector3(0, FLOOR + 6.3, 0));
+
+    // Cables on the floor, and the traffic on them.
+    var WRITE = new T.Color(0xf4c95d), TEAM = new T.Color(0xe9eef8), OFF = new T.Color(0x222b44);
+    var links = [], lane = {};
+    function addLink(from, to, bot, write, n, speed) {
+      var A = pos[from].clone(), B = pos[to].clone(), key = [from, to].sort().join('|');
+      lane[key] = (lane[key] || 0) + 1;
+      var dir = B.clone().sub(A).normalize(), side = new T.Vector3(-dir.z, 0, dir.x).multiplyScalar((lane[key] - 1) * 0.28);
+      A.add(side); B.add(side);
+      var y = (from === 'core' || to === 'core') ? FLOOR + 0.05 : 0.05;
+      var mid = A.clone().add(B).multiplyScalar(0.5), r = Math.hypot(mid.x, mid.z), pts;
+      if (from === 'core' || to === 'core') pts = [A, B];
+      else {
+        if (r < 0.5) mid.set(-dir.z, 0, dir.x);
+        mid.setLength(Math.max(r, 15.5));     // run around the platform, not across it
+        pts = [A, A.clone().lerp(mid, 0.5).setLength(Math.max(A.clone().lerp(mid, 0.5).length(), 14.6)), mid,
+               B.clone().lerp(mid, 0.5).setLength(Math.max(B.clone().lerp(mid, 0.5).length(), 14.6)), B];
+      }
+      pts.forEach(function (p) { p.y = y; });
+      if (from !== 'core' && to !== 'core') { (BOTS.some(function (b) { return b.id === from; }) ? pts[0] : pts[pts.length - 1]).y = FLOOR + 0.05; }
+      var curve = new T.CatmullRomCurve3(pts, false, 'catmullrom', 0.35);
+      var m = new T.MeshBasicMaterial({ color: 0xffffff });
+      var tube = new T.Mesh(new T.TubeGeometry(curve, 64, 0.085, 8, false), m); scene.add(tube);
+      links.push({ col: write ? WRITE : bot ? new T.Color(byId[bot].color) : TEAM, curve: curve, m: m, bot: bot, a: from, b: to, n: n, speed: speed, write: write, off: Math.random(), show: true });
+    }
+    BOTS.forEach(function (b) {
+      addLink('core', b.id, b.id, false, 2, 0.16);
+      b.reads.forEach(function (s) { addLink(s, b.id, b.id, false, 4, 0.07); });
+      b.writes.forEach(function (s) { addLink(b.id, s, b.id, true, 2, 0.06); });
+    });
+    addLink('team', 'core', null, false, 3, 0.1);
+    var total = links.reduce(function (t, l) { return t + l.n; }, 0);
+    var pPos = new Float32Array(total * 3), pCol = new Float32Array(total * 3), pGeo = new T.BufferGeometry();
+    pGeo.setAttribute('position', new T.BufferAttribute(pPos, 3)); pGeo.setAttribute('color', new T.BufferAttribute(pCol, 3));
+    var dotTex = canvasTex(64, 64, function (g) { g.fillStyle = '#fff'; g.beginPath(); g.arc(32, 32, 26, 0, 7); g.fill(); });
+    scene.add(new T.Points(pGeo, new T.PointsMaterial({ size: 0.8, map: dotTex, vertexColors: true, transparent: true, alphaTest: 0.5 })));
+
+    function onSelect() {
+      var sel = selected, o = 0, lit = {};
+      links.forEach(function (l) {
+        var rel = !sel || l.bot === sel || l.a === sel || l.b === sel;
+        l.show = rel;
+        var c = l.col;
+        l.m.color.copy(rel ? c : OFF); if (!sel) l.m.color.multiplyScalar(0.75);
+        if (sel && rel) { lit[l.a] = 1; lit[l.b] = 1; }
+        for (var j = 0; j < l.n; j++, o += 3) { pCol[o] = 0.5 + c.r * 0.5; pCol[o + 1] = 0.5 + c.g * 0.5; pCol[o + 2] = 0.5 + c.b * 0.5; }
+      });
+      pGeo.attributes.color.needsUpdate = true;
+      BOTS.forEach(function (b) {
+        var on = !sel ? false : !!lit[b.id], bt = bots[b.id];
+        bt.scr.material.map = (on || !sel) ? bt.on : bt.off; bt.scr.material.needsUpdate = true;
+        bt.ring.material.opacity = sel === b.id ? 1 : (on || !sel) ? 0.35 : 0.1; bt.lamp.intensity = (on || !sel) ? 1.6 : 0.3;
+      });
+      labels.forEach(function (L) {
+        L.el.classList.toggle('on', L.id === sel);
+        L.el.classList.toggle('dim', !!sel && !lit[L.id] && L.id !== sel);
+      });
+      var n = sel && byId[sel];
+      if (n && n.ang !== undefined) { cam.goal = n.ang + 0.45; cam.idle = 0; }
+    }
+
+    var cam = { th: 0.7, ph: 0.52, r: 78, goal: null, idle: 0, drag: false, fit: 1 };
+    var target = new T.Vector3(0, 1.5, 0), W = 1, H = 1, pinch = 0;
+    function resize() {
+      W = stage.clientWidth; H = stage.clientHeight; renderer.setSize(W, H, false);
+      camera.aspect = W / H;
+      var narrow = W <= 760, pr = card.getBoundingClientRect();
+      cam.fit = narrow ? Math.max(1, 0.62 / camera.aspect) : Math.max(1, 1.45 / camera.aspect);
+      if (narrow) camera.setViewOffset(W, H, 0, pr.height * 0.6, W, H); else camera.setViewOffset(W, H, pr.width * 0.35, -20, W, H);
+      camera.updateProjectionMatrix();
+    }
+    window.addEventListener('resize', resize); resize();
+
+    var pts = {}, moved = 0, ray = new T.Raycaster(), nd = new T.Vector2();
+    canvas.addEventListener('pointerdown', function (e) { pts[e.pointerId] = [e.clientX, e.clientY]; moved = 0; cam.drag = true; cam.goal = null; try { canvas.setPointerCapture(e.pointerId); } catch (x) {} });
+    canvas.addEventListener('pointermove', function (e) {
+      var p = pts[e.pointerId]; if (!p) return;
+      var ids = Object.keys(pts);
+      if (ids.length === 2) {
+        pts[e.pointerId] = [e.clientX, e.clientY];
+        var q = pts[ids[0]], s = pts[ids[1]], d = Math.hypot(q[0] - s[0], q[1] - s[1]);
+        if (pinch) cam.r = Math.min(130, Math.max(40, cam.r * pinch / d)); pinch = d; moved = 99; return;
+      }
+      moved += Math.abs(e.clientX - p[0]) + Math.abs(e.clientY - p[1]);
+      cam.th -= (e.clientX - p[0]) * 0.006; cam.ph = Math.min(1.3, Math.max(0.2, cam.ph + (e.clientY - p[1]) * 0.005));
+      pts[e.pointerId] = [e.clientX, e.clientY]; cam.idle = 0;
+    });
+    function up(e) {
+      if (pts[e.pointerId] && moved < 6 && e.type === 'pointerup') {
+        var rc = canvas.getBoundingClientRect();
+        nd.set((e.clientX - rc.left) / rc.width * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1);
+        ray.setFromCamera(nd, camera);
+        var hit = ray.intersectObjects(pick, false)[0];
+        if (hit) select(selected === hit.object.userData.id ? null : hit.object.userData.id);
+      }
+      delete pts[e.pointerId]; pinch = 0; cam.drag = Object.keys(pts).length > 0;
+    }
+    canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+    canvas.addEventListener('wheel', function (e) { e.preventDefault(); cam.r = Math.min(130, Math.max(40, cam.r * (1 + e.deltaY * 0.001))); cam.idle = 0; }, { passive: false });
+
+    var v = new T.Vector3(), clock = new T.Clock(), tt = 0;
+    function frame() {
+      var dt = Math.min(clock.getDelta(), 0.05); tt += dt;
+      if (!cam.drag) {
+        if (cam.goal !== null) {
+          var d = Math.atan2(Math.sin(cam.goal - cam.th), Math.cos(cam.goal - cam.th));
+          cam.th += d * Math.min(1, dt * 2.2); if (Math.abs(d) < 0.002) cam.goal = null;
+        } else if (!reduce && !selected) { cam.idle += dt; if (cam.idle > 4) cam.th += dt * 0.025; }
+      }
+      var R = cam.r * cam.fit;
+      camera.position.set(target.x + R * Math.cos(cam.ph) * Math.sin(cam.th), target.y + R * Math.sin(cam.ph), target.z + R * Math.cos(cam.ph) * Math.cos(cam.th));
+      camera.lookAt(target);
+      if (!reduce) leds.forEach(function (l, i) { l.material.color.setHex(Math.sin(tt * (2 + (i % 5)) + i * 1.7) > 0.6 ? 0x1f6b34 : 0x4cc36a); });
+      var o = 0;
+      links.forEach(function (l) {
+        for (var j = 0; j < l.n; j++, o += 3) {
+          if (!l.show) { pPos[o + 1] = -50; continue; }
+          var u = ((reduce ? 0 : tt * l.speed) + l.off + j / l.n) % 1;
+          l.curve.getPoint(u, v); pPos[o] = v.x; pPos[o + 1] = v.y + 0.12; pPos[o + 2] = v.z;
+        }
+      });
+      pGeo.attributes.position.needsUpdate = true;
+      renderer.render(scene, camera);
+      labels.forEach(function (L) {
+        v.copy(L.at).project(camera);
+        if (v.z > 1 || v.z < -1) { L.el.style.visibility = 'hidden'; return; }
+        L.el.style.visibility = 'visible';
+        L.el.style.transform = 'translate(-50%,-50%) translate(' + ((v.x * 0.5 + 0.5) * W).toFixed(1) + 'px,' + ((-v.y * 0.5 + 0.5) * H).toFixed(1) + 'px)';
+      });
+      requestAnimationFrame(frame);
+    }
+    onSelect(); frame();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () {});
+    return { onSelect: onSelect };
+  }
+})();
+</script>
+</body>
+</html>

@@ -113,5 +113,18 @@ class VncPassword(unittest.TestCase):
         self.assertIn(b'const VNC_PW = ""', r.data)
 
 
+class Architecture(unittest.TestCase):
+    def test_the_map_is_linked_served_and_behind_the_pin(self):
+        import dashboard
+        self.assertIn('href="/architecture" target="_blank"', dashboard.DASHBOARD_HTML)
+        c = dashboard.app.test_client()
+        r = c.get('/architecture', environ_base={'REMOTE_ADDR': '127.0.0.1'})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn(b'Helixona billing bots', r.data)
+        for b in (b'Intake', b'Follow-up', b'Priority', b'Denials', b'Posting', b'Remittance', b'Reminders'):
+            self.assertIn(b, r.data)
+        self.assertNotEqual(c.get('/architecture', environ_base={'REMOTE_ADDR': '203.0.113.9'}).status_code, 200)
+
+
 if __name__ == '__main__':
     unittest.main()

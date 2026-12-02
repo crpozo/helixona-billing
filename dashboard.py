@@ -720,6 +720,7 @@ tbody tr:last-child td{border-bottom:none}
       <div class="tb-r">
         <div class="status-badge"><div class="status-dot"></div>Agent Running · 54.189.175.233</div>
         <span style="font-size:10px;color:var(--text-muted)" id="ts">—</span>
+        <a href="/architecture" target="_blank" class="novnc-link" title="3D map of the bots and the systems each one touches">🗺️ Architecture</a>
         <a href="/audit" class="novnc-link" title="Every submission the bot made, with its documents">🧾 Audit Log</a>
         <a id="usage-pill" class="novnc-link" href="#" hidden onclick="toggleUsage();return false" title="Claude API credits — super admin only">💳 Claude credits · <b id="usage-left" style="color:var(--text-primary)">—</b></a>
         <div class="icbtn" onclick="loadData();loadLogs()" title="Refresh">↻</div>
@@ -3585,6 +3586,18 @@ def checks_client_view():
     # The page itself, not only its data: without this a browser kept serving
     # the copy it cached before a deploy, so a shipped change looked missing
     # (2026-09-20).
+    resp.headers['Cache-Control'] = 'no-store, must-revalidate'
+    return resp
+
+
+@app.route('/architecture')
+def architecture_view():
+    """The 3D map of the bots, the server and the systems each one touches
+    (the operator, 2026-12-02). dashboard_architecture.html next to this
+    file; a static page, no data, behind the PIN like the rest."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dashboard_architecture.html')
+    with open(path, encoding='utf-8') as fh:
+        resp = app.response_class(fh.read(), mimetype='text/html')
     resp.headers['Cache-Control'] = 'no-store, must-revalidate'
     return resp
 
