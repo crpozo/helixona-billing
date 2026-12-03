@@ -11871,7 +11871,16 @@ def main():
             messages = aws_client.receive_sqs_messages()
             for message in messages:
                 try:
-                    process_message(message, aws_client)
+                    # The dashboard shows running / finished from this
+                    # (src/run_status.py); the log scrolls away.
+                    from src import run_status as _rs
+                    from src.config import settings as _st
+                    try:
+                        _body = json.loads(message.get('Body', '{}'))
+                    except Exception:
+                        _body = {}
+                    with _rs.tracking(_st.bot_role, _body):
+                        process_message(message, aws_client)
                     aws_client.delete_sqs_message(message['ReceiptHandle'])
                 except Exception as e:
                     logger.error(f"Error processing message: {e}")

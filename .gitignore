@@ -54,3 +54,6 @@ data/note_lock_roster.json
 
 # --- Patient e-mail addresses for the Reminders bot (host only, PHI) ---
 data/patient_contacts.json
+
+# What each bot is doing right now (written by the agents on the host)
+data/run_status/

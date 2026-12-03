@@ -639,6 +639,25 @@ tbody tr:last-child td{border-bottom:none}
 
 /* fix coding ivs files */
 
+/* run status: a dot on each tab, one line in the Run panel, a small notice */
+.run-dot{width:8px;height:8px;border-radius:50%;flex:none;display:none}
+.run-dot.running{display:inline-block;background:#f59e0b;animation:runpulse 1.4s ease-in-out infinite}
+.run-dot.done{display:inline-block;background:var(--success)}
+.run-dot.failed{display:inline-block;background:var(--bad)}
+@keyframes runpulse{0%,100%{opacity:1}50%{opacity:.3}}
+@media (prefers-reduced-motion:reduce){.run-dot.running{animation:none}}
+.run-state{font-size:12px;line-height:1.45;padding:9px 12px;border-radius:9px;border:1px solid var(--bdr);margin:0 0 12px;color:var(--text-primary)}
+.run-state.running{border-color:#f59e0b}
+.run-state.done{border-color:var(--success)}
+.run-state.failed{border-color:var(--bad)}
+.run-state small{display:block;color:var(--text-muted);font-size:11px;margin-top:2px}
+.run-toasts{position:fixed;right:30px;bottom:90px;display:flex;flex-direction:column;gap:8px;z-index:999;max-width:340px}
+.run-toast{background:var(--card);border:1px solid var(--success);border-radius:11px;padding:11px 12px 11px 14px;font-size:12px;color:var(--text-primary);box-shadow:0 10px 30px rgba(0,0,0,.45);display:flex;gap:10px;align-items:flex-start}
+.run-toast.failed{border-color:var(--bad)}
+.run-toast b{display:block}
+.run-toast span{color:var(--text-muted)}
+.run-toast button{background:none;border:1px solid var(--bdr);color:var(--text-secondary);border-radius:7px;font-size:11px;padding:4px 8px;cursor:pointer;flex:none}
+.run-toast button:hover{border-color:var(--accent);color:var(--accent)}
 /* toast */
 .toast{position:fixed;bottom:30px;right:30px;background:var(--card);border:1px solid var(--bdr);padding:13px 22px;border-radius:11px;font-size:12px;font-weight:500;color:var(--text-primary);opacity:0;transform:translateY(20px);transition:all .3s;pointer-events:none;z-index:1000;box-shadow:0 10px 30px rgba(0,0,0,.5)}
 .toast.success,.toast.error{opacity:1;transform:translateY(0)}
@@ -982,6 +1001,7 @@ tbody tr:last-child td{border-bottom:none}
         <!-- RUN: one card per thing the bot can do, in plain words -->
         <div class="task-card" id="send-task-card">
           <h3>▶ Run</h3>
+          <div id="run-state" class="run-state" hidden></div>
           <div id="actions"></div>
           <div class="mfa-box" id="mfa-box">
             <label for="mfa-code">🔐 Blue Shield code <span style="font-weight:400;color:var(--text-muted)">— only when the log says the bot is waiting at Blue Shield's 2-step</span></label>
@@ -1066,6 +1086,7 @@ tbody tr:last-child td{border-bottom:none}
 </div>
 
 <div class="toast" id="toast"></div>
+<div class="run-toasts" id="run-toasts" aria-live="polite"></div>
 
 <!-- HCFA Lightbox Viewer -->
 <div class="hcfa-lightbox" id="hcfa-lightbox">
@@ -1552,6 +1573,7 @@ window.scrollToEl = function(sel){
             const vnc = document.getElementById('novnc-link');
             if (vnc) vnc.href = `http://54.189.175.233:${BOT_NOVNC[bot]}/vnc.html` + (VNC_PW ? '?autoconnect=true&resize=scale' + vncPw() : '');
             if (typeof syncLiveScreen === 'function') syncLiveScreen();
+            if (typeof renderRunStatus === 'function') { try { renderRunStatus(); } catch (e) {} }
             // Tab styling
             document.querySelectorAll('#bot-tabs .subtab').forEach(el => {
                 el.classList.toggle('on', el.dataset.bot === bot);
@@ -3375,6 +3397,93 @@ window.scrollToEl = function(sel){
         }
         loadUsage();
         setInterval(loadUsage, 60000);
+
+        // ── Run status: is a bot running, did it finish. The log scrolls
+        // away, so each tab carries a dot (amber = running, green = finished,
+        // red = finished with errors), the Run panel says it in one line, and
+        // a small notice appears when a run ends and closes by itself.
+        const TASK_NAMES = { b10_daily: 'Daily run', eob_post: 'Payment entry', check_reconcile: 'Check reconciliation',
+            check_test_one: 'Test of one check', claim_denials: 'Denials review', claim_priority: 'Prioritization',
+            patient_check_reminders: 'Reminders', bs_missing_docs: 'Get documentation', blueshield_submissions: 'Upload to Blue Shield',
+            ecw_status_update: 'eCW status update' };
+        const BASE_TITLE = document.title;
+        const runEsc = v => String(v == null ? '' : v).replace(/[&<>"]/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[ch]));
+        let runSeen = {}, runPrev = null, runNow = {};
+        try { runSeen = JSON.parse(localStorage.getItem('hx_run_seen') || '{}') || {}; } catch (e) { runSeen = {}; }
+        const runName = s => (TASK_NAMES[s.task] || s.task || 'Run') + (s.detail ? ' · ' + s.detail : '');
+        const runClock = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
+        const runTook = sec => sec == null ? '' : sec < 90 ? sec + ' s' : Math.round(sec / 60) + ' min';
+        const runBad = s => s.state === 'failed' || s.state === 'stopped' || (s.errors || 0) > 0;
+        const runUnseen = (bot, s) => s.state !== 'running' && !!s.finished_at && runSeen[bot] !== s.finished_at && (s.age_seconds == null || s.age_seconds < 43200);
+        function runHeadline(s) {
+            if (s.state === 'running') return '⏳ Running · ' + runName(s);
+            if (s.state === 'stopped') return '■ Stopped before finishing · ' + runName(s);
+            if (s.state === 'failed') return '✖ Ended with an error · ' + runName(s);
+            return ((s.errors || 0) > 0 ? '⚠ Finished, ' + s.errors + ' error(s) in the log · ' : '✔ Finished · ') + runName(s);
+        }
+        function runSub(s) {
+            if (s.state === 'running') return 'started ' + runClock(s.started_at) + ' · ' + runTook(s.seconds) + ' so far';
+            if (s.state === 'stopped') return 'started ' + runClock(s.started_at) + ' · the agent was stopped or restarted';
+            return 'at ' + runClock(s.finished_at) + ' · took ' + runTook(s.seconds);
+        }
+        function markRunSeen(bot) {
+            const s = runNow[bot];
+            if (s && s.finished_at) { runSeen[bot] = s.finished_at; try { localStorage.setItem('hx_run_seen', JSON.stringify(runSeen)); } catch (e) {} }
+            const t = document.getElementById('run-toast-' + bot); if (t) t.remove();
+            renderRunStatus();
+        }
+        function renderRunStatus() {
+            let unseen = 0;
+            document.querySelectorAll('#bot-tabs .subtab').forEach(tab => {
+                let dot = tab.querySelector('.run-dot');
+                if (!dot) { dot = document.createElement('span'); dot.className = 'run-dot'; tab.appendChild(dot); }
+                const bot = tab.dataset.bot, s = runNow[bot];
+                let cls = '';
+                if (s && s.state === 'running') cls = 'running';
+                else if (s && runUnseen(bot, s)) { cls = runBad(s) ? 'failed' : 'done'; unseen++; }
+                dot.className = 'run-dot ' + cls;
+                dot.title = s && cls ? runHeadline(s) + ' · ' + runSub(s) : '';
+            });
+            document.title = (unseen ? '(' + unseen + ') ' : '') + BASE_TITLE;
+            const el = document.getElementById('run-state'), s = runNow[window.activeBot || 'submissions'];
+            if (!el) return;
+            if (!s) { el.hidden = true; return; }
+            el.hidden = false;
+            el.className = 'run-state ' + (s.state === 'running' ? 'running' : runBad(s) ? 'failed' : 'done');
+            el.innerHTML = '<strong>' + runEsc(runHeadline(s)) + '</strong><small>' + runEsc(runSub(s)) + '</small>';
+        }
+        function showRunToast(bot, s) {
+            const box = document.getElementById('run-toasts');
+            if (!box || document.getElementById('run-toast-' + bot)) return;
+            const t = document.createElement('div');
+            t.className = 'run-toast' + (runBad(s) ? ' failed' : ''); t.id = 'run-toast-' + bot;
+            const txt = document.createElement('div'); txt.style.flex = '1';
+            txt.innerHTML = '<b>' + runEsc((BOT_NAMES[bot] || bot) + ' · ' + runHeadline(s)) + '</b><span>' + runEsc(runSub(s)) + '</span>';
+            const view = document.createElement('button'); view.type = 'button'; view.textContent = 'View';
+            view.onclick = () => { setActiveBot(bot); markRunSeen(bot); };
+            const x = document.createElement('button'); x.type = 'button'; x.textContent = '✕'; x.setAttribute('aria-label', 'Dismiss');
+            x.onclick = () => t.remove();
+            t.append(txt, view, x); box.appendChild(t);
+            setTimeout(() => t.remove(), 30000);
+        }
+        async function loadRunStatus() {
+            let data;
+            try { data = await (await fetch('/api/run-status')).json(); } catch (e) { return; }
+            runNow = (data && data.bots) || {};
+            for (const [bot, s] of Object.entries(runNow)) {
+                // Only a run that ended while this page was open raises the
+                // notice; an older one shows on its tab and in the Run panel.
+                const was = runPrev && runPrev[bot];
+                if (was && was.state === 'running' && s.state !== 'running') showRunToast(bot, s);
+            }
+            runPrev = runNow;
+            renderRunStatus();
+        }
+        document.getElementById('bot-tabs').addEventListener('click', ev => {
+            const tab = ev.target.closest('.subtab'); if (tab) markRunSeen(tab.dataset.bot);
+        });
+        loadRunStatus();
+        setInterval(loadRunStatus, 5000);
     </script>
 </body>
 </html>
@@ -3588,6 +3697,14 @@ def checks_client_view():
     # (2026-09-20).
     resp.headers['Cache-Control'] = 'no-store, must-revalidate'
     return resp
+
+
+@app.route('/api/run-status')
+def api_run_status():
+    """Running / finished, per bot, from the files the agents write
+    (src/run_status.py). No patient data."""
+    from src import run_status
+    return jsonify({'bots': run_status.read_all(list(BOT_ROUTING))})
 
 
 @app.route('/architecture')
