@@ -122,7 +122,7 @@ class TheMessage(unittest.TestCase):
         row = run.patient_checks([eob()])[0]
         subject, text = run.compose(POLICY, row, date(2026, 11, 19))
         self.assertEqual(subject, 'Your insurance payment for services at Helixona')
-        for piece in ('Dear Jane,', 'Insurance Company: Blue Shield of California', 'Check Number: 31401901',
+        for piece in ('Dear Jane,', 'Insurance Company: Blue Shield of California', 'Check Number: 0031401901',
                       'Date Issued: 10/20/2026', 'Payment Amount: $257.09',
                       'within 7 days of receiving your insurance check',
                       '1. Bring us the check (Preferred).', '"Pay to the Order of Helixona"',
@@ -312,6 +312,12 @@ class StatusMustBeKnown(unittest.TestCase):
                                          read_on='2026-11-01 08:00:00')
         self.assertEqual(sent, [])
         self.assertEqual(items['31401901']['stage'], 'to verify')
+
+    def test_the_message_carries_the_number_as_blue_shield_prints_it(self):
+        r = self._row('2026-12-04 01:00:00')
+        self.assertEqual((r['check_number'], r['check_full']), ('31401901', '0031401901'))
+        _subject, text = run.compose(run.load_policy(), r, self.D, 'first', 'ohmd')
+        self.assertIn('0031401901', text)
 
     def test_it_is_counted_and_shown(self):
         sm = run.summarize([{'stage': 'to verify', 'amount': '10.00'}])

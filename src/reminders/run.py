@@ -180,6 +180,9 @@ def patient_checks(eobs, held=(), since=None, fresh_after=None):
             'status_read_on': read_on.isoformat() if read_on else '',
             'status_fresh': fresh_after is None or bool(read_on and read_on >= fresh_after),
             'check_number': key,
+            # As Blue Shield prints it, leading zeros kept: the patient reads
+            # this number off the check, and the portal's search wants it whole.
+            'check_full': ''.join(ch for ch in str(q.get('check_eft') or '') if ch.isdigit()) or key,
             'amount': money(q.get('check_amount')),
             'check_date': norm_text(q.get('check_date')),
             'bs_status': status,
@@ -282,7 +285,7 @@ def compose(policy, row, deadline, action='first', channel='email'):
         'first_name': first_name(row.get('patient')),
         'clinic': policy.get('clinic', 'Helixona'),
         'insurance': policy.get('insurance', 'Blue Shield of California'),
-        'check_number': row.get('check_number', ''),
+        'check_number': row.get('check_full') or row.get('check_number', ''),
         'check_date': row.get('check_date', '') or 'not shown',
         'amount': row.get('amount', ''),
         'dos': row.get('dos', ''),
@@ -479,6 +482,8 @@ def run_patient_check_reminders(aws_client, body, login=None, get_page=None, ope
                                   'claim_ids', 'dos', 'in_hand', 'in_hand_how', 'reconciled', 'stage', 'email', 'phone', 'email_source',
                                   'acct_no', 'dob')}
         item['claim_match'] = r.get('claim_match', '')
+        item['check_full'] = r.get('check_full') or r['check_number']
+        item['status_read_on'] = r.get('status_read_on', '')
         if r.get('card_on_file') is not None:
             item['card_on_file'] = bool(r['card_on_file'])
         item.update(reminders_sent=n, updated_at=_now(), first_seen=prev.get('first_seen') or _now(), next_action=r['action'])

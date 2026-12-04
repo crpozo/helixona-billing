@@ -37,7 +37,7 @@ def review_lists(rows, policy, today=None):
     to_send, to_call, waiting = [], [], []
     for r in rows:
         stage, action = r.get('stage'), r.get('next_action') or ''
-        base = [r.get('patient', ''), r.get('check_number', ''), r.get('check_date', ''), _amount(r)]
+        base = [r.get('patient', ''), (r.get('check_full') or r.get('check_number', '')), r.get('check_date', ''), _amount(r)]
         if stage == 'to remind' and action:
             deadline = _date(r.get('deadline')) or today + timedelta(days=int(policy.get('deadline_days', 14)))
             subject, text = compose(policy, r, deadline, action, channel)
@@ -48,14 +48,14 @@ def review_lists(rows, policy, today=None):
                      else 'mobile ' + str(r['phone']) if r.get('phone') else '')
             dest = (f'OhMD conversation ({proof})' if proof else '') if channel == 'ohmd' else r.get('email', '')
             if dest:
-                to_send.append([r.get('patient', ''), dest, r.get('phone', ''), r.get('check_number', ''), r.get('check_date', ''),
+                to_send.append([r.get('patient', ''), dest, r.get('phone', ''), (r.get('check_full') or r.get('check_number', '')), r.get('check_date', ''),
                                 _amount(r), r.get('dos', ''), claim, r.get('bs_status', ''), 'yes' if r.get('cashed') else 'no',
                                 _card(r), NOTICE.get(action, action), deadline.strftime('%m/%d/%Y'), subject, text])
             else:
                 why = ('no eCW claim matched to this check' if not claim
                        else 'not looked up in eCW yet — run "Find new checks and draft"' if not (r.get('email_source') or r.get('acct_no'))
                        else 'eCW gave nothing to prove the patient in OhMD' if channel == 'ohmd' else 'eCW has no e-mail for this patient')
-                to_call.append([r.get('patient', ''), r.get('phone', ''), r.get('check_number', ''), r.get('check_date', ''), _amount(r),
+                to_call.append([r.get('patient', ''), r.get('phone', ''), (r.get('check_full') or r.get('check_number', '')), r.get('check_date', ''), _amount(r),
                                 r.get('dos', ''), claim, r.get('bs_status', ''), 'yes' if r.get('cashed') else 'no', why])
         elif stage in ('in the mail', 'to verify', 'reminded', 'deadline passed'):
             waiting.append(base + ['Blue Shield status not confirmed — not sent' if stage == 'to verify' else stage, int(r.get('reminders_sent') or 0), r.get('last_reminder_at', ''), r.get('deadline', '')])
