@@ -112,6 +112,16 @@ class FoundOnTheFirstRealRun(unittest.TestCase):
         self.assertEqual(run.plan(row, {}, POLICY, TODAY), ('in the mail', ''))
         self.assertEqual(run.plan({**row, 'check_date': '10/30/2026'}, {}, POLICY, TODAY), ('to remind', 'first'))
 
+    def test_void_and_reissued_waits_for_the_new_check(self):
+        # The clinic, 2026-12-04: "it means it is going to reissue, we ignore
+        # this until the new check arrives" — which comes under its own number.
+        old = run.patient_checks([eob(status='Void & Reissued', check_date='09/29/2026')])[0]
+        self.assertTrue(old['voided'])
+        self.assertEqual(run.plan(old, {}, POLICY, TODAY), ('voided', ''))
+        self.assertEqual(run.plan(old, {'reminders_sent': 1, 'last_reminder_at': '2026-10-01'}, POLICY, TODAY), ('voided', ''))
+        from src.eob.capture import FINAL_STATUS_RX
+        self.assertTrue(FINAL_STATUS_RX.search('Void & Reissued'))
+
     def test_a_cashed_check_is_never_chased(self):
         # The clinic, 2026-12-04: cashed by Helixona or by the patient, no reminder.
         row = {'in_hand': False, 'voided': False, 'cashed': True, 'check_date': '10/30/2026'}
