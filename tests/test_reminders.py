@@ -330,16 +330,16 @@ class StatusMustBeKnown(unittest.TestCase):
                                   fresh_after=self.D)
         self.assertEqual(run.plan(rows[0], {}, run.load_policy(), self.D), ('received', ''))
 
-    def test_the_hold_is_off_unless_the_policy_turns_it_on(self):
+    def test_a_send_run_on_a_stale_status_sends_nothing(self):
         contacts = {'claims': {'2187': {'email': 'jane@example.com'}}, 'patients': {}}
+        self.assertEqual(run.load_policy()['status_max_age_days'], 3)
         out, items, sent = TheRun()._run({'send': True}, contacts=contacts, read_on='2026-11-01 08:00:00')
-        self.assertEqual(len(sent), 1)
-        self.assertEqual(run.load_policy()['status_max_age_days'], 0)
-        with mock.patch.dict(run.DEFAULTS, {'status_max_age_days': 3}), \
-                mock.patch.object(run, 'load_policy', lambda path=None: {**POLICY, 'status_max_age_days': 3}):
-            out, items, sent = TheRun()._run({'send': True}, contacts=contacts, read_on='2026-11-01 08:00:00')
         self.assertEqual(sent, [])
         self.assertEqual(items['31401901']['stage'], 'to verify')
+        # 0 in the policy turns the hold off.
+        with mock.patch.object(run, 'load_policy', lambda path=None: {**POLICY, 'status_max_age_days': 0}):
+            out, items, sent = TheRun()._run({'send': True}, contacts=contacts, read_on='2026-11-01 08:00:00')
+        self.assertEqual(len(sent), 1)
 
     def test_the_message_carries_the_number_as_blue_shield_prints_it(self):
         r = self._row('2026-12-04 01:00:00')

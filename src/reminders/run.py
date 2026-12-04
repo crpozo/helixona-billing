@@ -48,7 +48,7 @@ POLICY_FILE = os.path.join(_ROOT, 'data', 'patient_check_reminder.json')
 # "patients": {"DOE, JANE": {"email": "...", "phone": "..."}}}
 CONTACTS_FILE = os.environ.get('PATIENT_CONTACTS', '/opt/helixona-agent/data/patient_contacts.json')
 DEFAULTS = {'clinic': 'Helixona', 'phone': '', 'from': '', 'deadline_days': 14, 'reminder_every_days': 5, 'max_reminders': 3,
-            'mail_days': 7, 'status_max_age_days': 0}
+            'mail_days': 7, 'status_max_age_days': 3}
 OPEN_STAGES = ('in the mail', 'to remind', 'to verify', 'reminded', 'deadline passed')
 CLAIMS_TABLE = 'helixona-claims'
 PRIORITY_TABLE = 'helixona-priority'
@@ -386,8 +386,9 @@ def run_patient_check_reminders(aws_client, body, login=None, get_page=None, ope
     except Exception as e:
         logger.warning(f"  ⚠️ {CHECKS_TABLE} not read ({str(e)[:100]}) — no check can be shown as received")
         held = []
-    # Off unless the policy sets status_max_age_days above 0 (the operator
-    # turned the hold off, 2026-12-04): every check not at Helixona is chased.
+    # On again the same day it was turned off (the operator, 2026-12-04): a
+    # check read on 11/07 as 'Check Number Assigned' was 'Void & Reissued' by
+    # then, and its reminder was in the send list. 0 in the policy turns it off.
     max_age = policy['status_max_age_days']
     rows = patient_checks(eobs, held, since, fresh_after=today - timedelta(days=max_age) if max_age > 0 else None)
     if only:

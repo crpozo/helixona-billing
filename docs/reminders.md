@@ -184,16 +184,20 @@ draft appears on the row (**View draft**). The button that opens the
 patient's information (`PATIENT_INFO` in src/reminders/ecw.py) is the part
 to tune against the real screen.
 
-## Holding a message when the status is old — off (2026-12-04)
+## A status that is not known holds the message (2026-12-04)
 
-`status_max_age_days` in `data/patient_check_reminder.json` is **0: off**, by
-the operator's decision. Every check that is not at Helixona (no scan, not in
-the tracker, no payment in eCW) is chased, whatever the age of Blue Shield's
-status. Set above 0, a check whose status was not read in that many days
-moves to the stage **to verify** (tile *status not confirmed*) and gets no
-message until a run reads the portal again. With it off, a check Blue Shield
-no longer lists — its claim reopened, paid $0 — is still in the send list:
-the review workbook is where a person takes it out.
+A reminder is sent only for a check that is **not at Helixona** (no scan, not
+in the tracker, no payment in eCW) **and** whose status at Blue Shield was
+read in the last `status_max_age_days` days (**3**, in
+`data/patient_check_reminder.json`; 0 turns the hold off). Older than that,
+the check moves to the stage **to verify** (tile *status not confirmed*): no
+draft, no message, and the review workbook lists it under *Not due now* as
+"Blue Shield status not confirmed — not sent". Running *Find new checks and
+draft* reads the portal again and frees the ones whose status it confirms.
+
+Why: check 31468143 was read on 11/07 as "Check Number Assigned", was never
+read again (the portal's list did not load on 11/30), and by 12/04 Blue
+Shield showed it "Void & Reissued" — its reminder was in the send list.
 
 ## What Blue Shield's status means (the clinic, 2026-12-04)
 

@@ -6,7 +6,7 @@
   "clinic": "Helixona",
   "phone": "",
   "mail_days": 7,
-  "status_max_age_days": 0,
+  "status_max_age_days": 3,
   "deadline_days": 7,
   "reminder_every_days": 5,
   "max_reminders": 3,
