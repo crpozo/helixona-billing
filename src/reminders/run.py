@@ -201,6 +201,26 @@ def patient_checks(eobs, held=(), since=None, fresh_after=None):
     return out
 
 
+def date_window(body):
+    """(field, from, to) the run was asked to keep to, or None. `date_field`
+    'check' (the check's date) or 'dos' (date of service); either end may be
+    left open. The dashboard sends its Dates filter here, so what a person
+    sees filtered is what is sent (the operator, 2026-12-04: "send the
+    reminders to last week's patients")."""
+    lo, hi = _date((body or {}).get('date_from')), _date((body or {}).get('date_to'))
+    if not lo and not hi:
+        return None
+    return ('dos' if str(body.get('date_field') or '').lower() == 'dos' else 'check'), lo, hi
+
+
+def in_window(row, window):
+    if not window:
+        return True
+    field, lo, hi = window
+    d = _date(row.get('dos') if field == 'dos' else row.get('check_date'))
+    return bool(d) and (not lo or d >= lo) and (not hi or d <= hi)
+
+
 def index_patients(*claim_lists):
     """Our eCW claims by patient, for the checks the portal walk could not
     pin to a claim: [(name tokens, DOS date or None, claim_id)]. Each list
@@ -432,6 +452,13 @@ def run_patient_check_reminders(aws_client, body, login=None, get_page=None, ope
                 r['email'], r['phone'], r['email_source'] = got['email'], got.get('phone', ''), got['source']
         if r['action']:
             due.append(r)
+    window = date_window(body)
+    if window:
+        everyone = len(due)
+        due = [r for r in due if in_window(r, window)]
+        progress('window', f"{'service date' if window[0] == 'dos' else 'check date'} "
+                           f"{window[1].strftime('%m/%d/%Y') if window[1] else 'any'} → {window[2].strftime('%m/%d/%Y') if window[2] else 'any'}: "
+                           f"{len(due)} of {everyone} due reminder(s) kept")
     if limit:
         due = due[:limit]
     # E-mail needs the address; OhMD needs who the patient is (the account

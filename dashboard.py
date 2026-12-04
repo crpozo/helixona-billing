@@ -341,17 +341,45 @@ DASHBOARD_HTML = """
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Helixona Billing Agent — Dashboard</title>
+<script>
+  // Light by default (the operator, 2026-12-04); the moon in the header
+  // switches to dark and the choice is kept in this browser.
+  try { if (localStorage.getItem('hx_theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch (e) {}
+  function toggleTheme() {
+      const dark = document.documentElement.dataset.theme !== 'dark';
+      if (dark) document.documentElement.dataset.theme = 'dark'; else delete document.documentElement.dataset.theme;
+      try { localStorage.setItem('hx_theme', dark ? 'dark' : 'light'); } catch (e) {}
+      syncThemeBtn();
+  }
+  function syncThemeBtn() {
+      const b = document.getElementById('theme-btn'); if (!b) return;
+      const dark = document.documentElement.dataset.theme === 'dark';
+      b.textContent = dark ? '☀️' : '🌙'; b.title = dark ? 'Switch to light mode' : 'Switch to dark mode';
+  }
+  document.addEventListener('DOMContentLoaded', syncThemeBtn);
+</script>
 <link rel="icon" type="image/png" href="/static/helixona-logo.png">
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;500;600;700&family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 :root{
+  --bg:#ffffff;--bg2:#f8fafc;--panel:#f8fafc;--panel2:#f1f5f9;--card:#ffffff;--card2:#f4f6f9;
+  --bdr:#e2e8f0;--bdr2:#cbd5e1;
+  --accent:#8a6a24;--accent2:#6f551c;--accent-glow:rgba(138,106,36,.14);
+  --vio:#6d28d9;--vio2:#7c3aed;--vio3:#5b21b6;--viod:#6d28d9;
+  --success:#0f8a5f;--warning:#b45309;--bad:#c81e1e;--info:#1d4ed8;
+  --text-primary:#0f172a;--text-secondary:#475569;--text-muted:#64748b;--text-dim:#94a3b8;
+  --border:#e2e8f0;--thead:#f8fafc;--shadow:0 1px 2px rgba(15,23,42,.06),0 4px 14px rgba(15,23,42,.05);
+  color-scheme:light;
+}
+:root[data-theme="dark"]{
   --bg:#07070a;--bg2:#0c0c12;--panel:#0f0f16;--panel2:#15151e;--card:#14141c;--card2:#1a1a24;
   --bdr:#1f1f2b;--bdr2:#2a2a38;
   --accent:#CDB486;--accent2:#b09968;--accent-glow:rgba(205,180,134,.18);
   --vio:#8b5cf6;--vio2:#a78bfa;--vio3:#c4b5fd;--viod:#6d28d9;
   --success:#10b981;--warning:#f59e0b;--bad:#ef4444;--info:#3b82f6;
   --text-primary:#f1f5f9;--text-secondary:#94a3b8;--text-muted:#64748b;--text-dim:#475569;
-  --border:#1f1f2b;
+  --border:#1f1f2b;--thead:rgba(255,255,255,.015);--shadow:none;
+  color-scheme:dark;
 }
 *{margin:0;padding:0;box-sizing:border-box}
 html,body{background:var(--bg);color:var(--text-primary);font-family:'Inter',sans-serif;min-height:100vh;font-size:13px;-webkit-font-smoothing:antialiased}
@@ -585,7 +613,7 @@ tr.processing-row{background:rgba(59,130,246,.10) !important;animation:rowPulse 
 .plan-err{color:var(--bad);font-size:12px;margin-top:8px}
 .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 table{width:100%;border-collapse:collapse}
-thead th{background:rgba(255,255,255,.015);padding:11px 14px;text-align:left;font-size:9px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.6px;border-bottom:1px solid var(--bdr);position:sticky;top:0;z-index:2}
+thead th{background:var(--thead);padding:11px 14px;text-align:left;font-size:9px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.6px;border-bottom:1px solid var(--bdr);position:sticky;top:0;z-index:2}
 tbody td{padding:12px 14px;font-size:12px;border-bottom:1px solid var(--bdr);color:var(--text-secondary);vertical-align:top;line-height:1.45}
 td.nowrap,th.nowrap{white-space:nowrap}
 td .sub{font-size:10.5px;color:var(--text-muted);font-weight:400;margin-top:3px;white-space:nowrap}
@@ -639,6 +667,26 @@ tbody tr:last-child td{border-bottom:none}
 
 /* fix coding ivs files */
 
+/* table tools: search, quick dates, sortable headers, the draft */
+.tbl-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 14px 0}
+.tbl-tools input[type=search]{flex:1;min-width:200px;max-width:340px;background:var(--card);border:1px solid var(--bdr2);color:var(--text-primary);border-radius:8px;padding:8px 11px;font-size:12px}
+.tbl-tools input[type=search]:focus{outline:2px solid var(--accent-glow);border-color:var(--accent)}
+.tbl-chip{background:var(--card);border:1px solid var(--bdr2);color:var(--text-secondary);border-radius:999px;padding:6px 11px;font-size:11px;font-weight:600;cursor:pointer}
+.tbl-chip:hover,.tbl-chip.on{border-color:var(--accent);color:var(--accent)}
+.tbl-count{margin-left:auto;font-size:11px;color:var(--text-muted)}
+th.sortable{cursor:pointer;user-select:none;white-space:nowrap}
+th.sortable:hover{color:var(--text-primary)}
+th.sortable .arr{display:inline-block;width:10px;margin-left:4px;color:var(--accent)}
+.draft-back[hidden]{display:none}
+.draft-back{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:1200;display:flex;align-items:center;justify-content:center;padding:20px}
+.draft-box{background:var(--card);border:1px solid var(--bdr2);border-radius:14px;max-width:640px;width:100%;max-height:84vh;display:flex;flex-direction:column;box-shadow:0 24px 60px rgba(0,0,0,.35)}
+.draft-head{display:flex;gap:12px;align-items:flex-start;padding:16px 18px;border-bottom:1px solid var(--bdr)}
+.draft-head b{font-size:14px;display:block}
+.draft-head span{font-size:11px;color:var(--text-muted)}
+.draft-body{padding:16px 18px;overflow:auto;white-space:pre-wrap;font-size:13px;line-height:1.55;color:var(--text-primary)}
+.theme-btn{font-size:14px;line-height:1;padding:8px 11px}
+:root:not([data-theme="dark"]) .btn-run,:root:not([data-theme="dark"]) .btn-primary,:root:not([data-theme="dark"]) .hcfa-tab.active{color:#fff}
+.card,.task-card,.hero,.claims-section,.chk-tile{box-shadow:var(--shadow)}
 /* run status: a dot on each tab, one line in the Run panel, a small notice */
 .run-dot{width:8px;height:8px;border-radius:50%;flex:none;display:none}
 .run-dot.running{display:inline-block;background:#f59e0b;animation:runpulse 1.4s ease-in-out infinite}
@@ -739,6 +787,7 @@ tbody tr:last-child td{border-bottom:none}
       <div class="tb-r">
         <div class="status-badge"><div class="status-dot"></div>Agent Running · 54.189.175.233</div>
         <span style="font-size:10px;color:var(--text-muted)" id="ts">—</span>
+        <button id="theme-btn" class="novnc-link theme-btn" type="button" onclick="toggleTheme()" title="Switch to dark mode" aria-label="Switch between light and dark mode">🌙</button>
         <a href="/architecture" target="_blank" class="novnc-link" title="3D map of the bots and the systems each one touches">🗺️ Architecture</a>
         <a href="/audit" class="novnc-link" title="Every submission the bot made, with its documents">🧾 Audit Log</a>
         <a id="usage-pill" class="novnc-link" href="#" hidden onclick="toggleUsage();return false" title="Claude API credits — super admin only">💳 Claude credits · <b id="usage-left" style="color:var(--text-primary)">—</b></a>
@@ -848,10 +897,17 @@ tbody tr:last-child td{border-bottom:none}
         </div>
         <div id="reminders-run" style="font-size:12px;color:var(--text-muted);margin:8px 14px 0;line-height:1.7"></div>
         <div class="chk-tiles" id="reminders-tiles"></div>
+        <div class="tbl-tools">
+          <input type="search" id="reminders-search" placeholder="Search patient, check # or claim" oninput="renderReminders()" aria-label="Search the checks">
+          <button class="tbl-chip" type="button" onclick="setReminderDates(7)">Checks of the last 7 days</button>
+          <button class="tbl-chip" type="button" onclick="setReminderDates(30)">Last 30 days</button>
+          <button class="tbl-chip" type="button" onclick="clearDateFilter()">All dates</button>
+          <span class="tbl-count" id="reminders-count"></span>
+        </div>
         <div class="claims-table-wrap">
           <table>
             <thead>
-              <tr>
+              <tr id="reminders-head">
                 <th>Stage</th><th>Check</th><th>Patient · DOS</th><th class="num">Amount</th><th>Blue Shield</th><th>Contact · OhMD</th><th>Reminders</th><th>Draft</th>
               </tr>
             </thead>
@@ -1085,6 +1141,13 @@ tbody tr:last-child td{border-bottom:none}
   </div>
 </div>
 
+<div class="draft-back" id="draft-back" hidden onclick="if(event.target===this)this.hidden=true">
+  <div class="draft-box" role="dialog" aria-modal="true" aria-labelledby="draft-title">
+    <div class="draft-head"><div style="flex:1"><b id="draft-title"></b><span id="draft-sub"></span></div>
+      <button class="btn" type="button" onclick="document.getElementById('draft-back').hidden=true">Close</button></div>
+    <div class="draft-body" id="draft-body"></div>
+  </div>
+</div>
 <div class="toast" id="toast"></div>
 <div class="run-toasts" id="run-toasts" aria-live="polite"></div>
 
@@ -1474,11 +1537,11 @@ window.scrollToEl = function(sel){
              payload: {since: '07/01/2025', blue_shield: true, limit: 0, ecw: true, send: false}},
             {icon: '✉️', title: 'Send the first 5 (pilot)', task: 'patient_check_reminders',
              desc: 'The same as Send the reminders, for the first 5 that are due only. Use it for the first real send: look at those 5 conversations in OhMD before sending the rest.',
-             confirm: 'Send 5 reminders to PATIENTS through OhMD now?',
+             confirm: 'Send 5 reminders to PATIENTS through OhMD now?', dates: true,
              payload: {since: '07/01/2025', blue_shield: false, limit: 5, ecw: true, send: true}},
             {icon: '💌', title: 'Send the reminders', task: 'patient_check_reminders',
-             desc: 'Sends every reminder that is due into the patient&#39;s OhMD conversation: the first notice, then one every few days, the last as a final notice. A patient who cannot be found or proven in OhMD is listed for a call. The bot never charges a card.',
-             confirm: 'Send the reminders to the PATIENTS through OhMD now? Check the drafts and the review list first.',
+             desc: 'Sends every reminder that is due into the patient&#39;s OhMD conversation: the first notice, then one every few days, the last as a final notice. A patient who cannot be found or proven in OhMD is listed for a call. The bot never charges a card. With dates set in the Dates bar, only the checks in that range are sent.',
+             confirm: 'Send the reminders to the PATIENTS through OhMD now? Check the drafts and the review list first.', dates: true,
              payload: {since: '07/01/2025', blue_shield: false, limit: 0, ecw: true, send: true}},
         ];
         ACTIONS.resubmissions = ACTIONS.submissions;
@@ -1501,7 +1564,13 @@ window.scrollToEl = function(sel){
         async function runAction(bot, i) {
             const a = (ACTIONS[bot] || [])[i];
             if (!a) return;
-            if (a.confirm && !confirm(a.confirm)) return;
+            // A send card keeps to the Dates bar: what is filtered on screen is
+            // what goes out, and the question says so before anything is sent.
+            const win = a.dates && typeof reminderDateWindow === 'function' ? reminderDateWindow() : null;
+            const scope = !a.dates ? '' : win
+                ? ' ONLY checks with ' + (win.field === 'dos' ? 'service' : 'check') + ' date ' + (win.from || 'any') + ' to ' + (win.to || 'any') + '.'
+                : ' ALL dates (no date range is set).';
+            if (a.confirm && !confirm(a.confirm + scope)) return;
             let payload = {};
             if (a.payload) payload = {...a.payload};
             else { try { payload = JSON.parse(TASK_TEMPLATES[a.task] || '{}'); } catch (e) { payload = {}; } }
@@ -1512,6 +1581,7 @@ window.scrollToEl = function(sel){
                 payload[a.input.key] = a.input.list ? raw.split(/[\s,;]+/).filter(Boolean) : raw;
                 Object.assign(payload, a.input.extra || {});
             }
+            if (win) Object.assign(payload, { date_field: win.field, date_from: win.from, date_to: win.to });
             payload.task_type = a.task;
             await postTask(payload, a.title);
         }
@@ -2345,7 +2415,34 @@ window.scrollToEl = function(sel){
         function setRemindersFilter(f) { window._remindersFilter = f; renderReminders(); }
         function showReminderDraft(i) {
             const r = (window._remindersShown || [])[i];
-            if (r) alert((r.draft_subject || '') + String.fromCharCode(10, 10) + (r.draft_text || ''));
+            if (!r) return;
+            document.getElementById('draft-title').textContent = (r.patient || '') + ' · check ' + (r.check_full || r.check_number || '');
+            document.getElementById('draft-sub').textContent = (r.next_action === 'final' ? 'Final notice' : r.next_action === 'reminder' ? 'Reminder' : 'First notice')
+                + (r.draft_subject ? ' · ' + r.draft_subject : '') + ' · not sent yet';
+            document.getElementById('draft-body').textContent = r.draft_text || '';
+            document.getElementById('draft-back').hidden = false;
+        }
+        // The Dates bar at the top filters this table too, and the send cards
+        // send that same window — what is on screen is what goes out.
+        const REM_COLS = [['stage', 'Stage'], ['check_date', 'Check'], ['patient', 'Patient · DOS'], ['amount', 'Amount', 'num'],
+                          ['bs_status', 'Blue Shield'], ['contact', 'Contact · OhMD'], ['reminders_sent', 'Reminders'], ['', 'Draft']];
+        function sortReminders(key) {
+            const cur = window._remSort || {};
+            window._remSort = { key, dir: cur.key === key ? -cur.dir : 1 };
+            renderReminders();
+        }
+        function setReminderDates(days) {
+            const iso = d => d.toISOString().slice(0, 10);
+            const to = new Date(), from = new Date(Date.now() - days * 86400000);
+            document.getElementById('df-field').value = 'sent';
+            document.getElementById('df-from').value = iso(from);
+            document.getElementById('df-to').value = iso(to);
+            onDateFilterChange();
+        }
+        function reminderDateWindow() {
+            const from = (document.getElementById('df-from') || {}).value || '', to = (document.getElementById('df-to') || {}).value || '';
+            if (!from && !to) return null;
+            return { field: ((document.getElementById('df-field') || {}).value === 'dos') ? 'dos' : 'check', from, to };
         }
         function renderReminders() {
             const data = window._reminders;
@@ -2355,6 +2452,21 @@ window.scrollToEl = function(sel){
             const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[ch]));
             const money = v => (v === '' || v == null) ? '' : '$' + Number(String(v).replace(/[^0-9.-]/g, '') || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
             const open = r => r.stage === 'in the mail' || r.stage === 'to remind' || r.stage === 'to verify' || r.stage === 'reminded' || r.stage === 'deadline passed';
+            // On this tab the second date choice is the check's date.
+            const dfOpt = document.querySelector('#df-field option[value="sent"]');
+            if (dfOpt) dfOpt.textContent = window.activeBot === 'reminders' ? 'Check date' : 'Sent date';
+            const win = reminderDateWindow();
+            const q = ((document.getElementById('reminders-search') || {}).value || '').trim().toLowerCase();
+            const amt = r => Number(String(r.amount == null ? '' : r.amount).replace(/[^0-9.-]/g, '') || 0);
+            const base = data.rows.filter(r => {
+                if (win) {
+                    const d = _toISO(win.field === 'dos' ? r.dos : r.check_date);
+                    if (!d || (win.from && d < win.from) || (win.to && d > win.to)) return false;
+                }
+                return !q || [r.patient, r.check_number, r.check_full, (r.claim_ids || []).join(' '), r.bs_status].join(' ').toLowerCase().includes(q);
+            });
+            const count = sel => base.filter(sel).length;
+            const sum = sel => base.filter(sel).reduce((t, r) => t + amt(r), 0);
             const meta = document.getElementById('reminders-meta');
             if (meta) meta.textContent = data.rows.length ? `${nf(sm.outstanding)} checks with patients · ${money(sm.outstanding_amount)} · ${sm.run_at ? 'last run ' + sm.run_at + ' (' + (sm.mode || '') + ')' : ''}` : '';
             if (window.activeBot === 'reminders') {
@@ -2373,23 +2485,39 @@ window.scrollToEl = function(sel){
             const tiles = document.getElementById('reminders-tiles');
             if (tiles) {
                 const tile = (label, n, f, color, meaning) => `<div class="chk-tile${window._remindersFilter === f ? ' on' : ''}" onclick="setRemindersFilter('${f}')" style="border-color:${window._remindersFilter === f ? color : 'var(--bdr)'}"><div class="chk-tile-n" style="color:${color}">${nf(n)}</div><div class="chk-tile-l">${label}</div>${meaning ? `<div class="chk-tile-m">${meaning}</div>` : ''}</div>`;
+                const st = name => count(r => r.stage === name);
                 tiles.innerHTML = data.rows.length ? [
-                    tile('with patients', sm.outstanding, 'open', 'var(--text-secondary)', money(sm.outstanding_amount) + ' not received'),
-                    tile('reminder due', sm['to remind'], 'to remind', 'var(--warning)', 'a message is drafted'),
-                    ...(sm['to verify'] ? [tile('status not confirmed', sm['to verify'], 'to verify', 'var(--bad)', 'not sent: Blue Shield not read lately')] : []),
-                    tile('in the mail', sm['in the mail'], 'in the mail', 'var(--text-muted)', 'just issued, not chased yet'),
-                    tile('reminded', sm['reminded'], 'reminded', 'var(--info)', 'waiting for the patient'),
-                    tile('deadline passed', sm['deadline passed'], 'deadline passed', 'var(--bad)', money(sm['deadline passed_amount']) + ' · a person decides'),
-                    tile('not read in eCW', sm.no_identity, 'no_identity', 'var(--bad)', 'nothing yet to prove the patient'),
-                    tile('cashed', sm['cashed'], 'cashed', 'var(--success)', 'Blue Shield shows it cashed · no reminder'),
-                    ...(sm.no_card ? [tile('no card on file', sm.no_card, 'no_card', 'var(--bad)', 'eCW has no card to charge')] : []),
-                    tile('received', sm['received'], 'received', 'var(--success)', 'the check is at Helixona'),
+                    tile('with patients', count(open), 'open', 'var(--text-secondary)', money(sum(open)) + ' not received'),
+                    tile('reminder due', st('to remind'), 'to remind', 'var(--warning)', 'a message is drafted'),
+                    ...(st('to verify') ? [tile('status not confirmed', st('to verify'), 'to verify', 'var(--bad)', 'not sent: Blue Shield not read lately')] : []),
+                    tile('in the mail', st('in the mail'), 'in the mail', 'var(--text-muted)', 'just issued, not chased yet'),
+                    tile('reminded', st('reminded'), 'reminded', 'var(--info)', 'waiting for the patient'),
+                    tile('deadline passed', st('deadline passed'), 'deadline passed', 'var(--bad)', money(sum(r => r.stage === 'deadline passed')) + ' · a person decides'),
+                    tile('not read in eCW', count(r => open(r) && !(r.acct_no || r.dob || r.phone)), 'no_identity', 'var(--bad)', 'nothing yet to prove the patient'),
+                    tile('cashed', st('cashed'), 'cashed', 'var(--success)', 'Blue Shield shows it cashed · no reminder'),
+                    ...(count(r => open(r) && r.card_on_file === false) ? [tile('no card on file', count(r => open(r) && r.card_on_file === false), 'no_card', 'var(--bad)', 'eCW has no card to charge')] : []),
+                    tile('voided', st('voided'), 'voided', 'var(--text-muted)', 'reissued: waiting for the new check'),
+                    tile('received', st('received'), 'received', 'var(--success)', 'the check is at Helixona'),
                 ].join('') : '';
             }
             const body = document.getElementById('reminders-body');
             if (!body) return;
             const f = window._remindersFilter;
-            const rows = data.rows.filter(r => f === 'open' ? open(r) : f === 'no_identity' ? (open(r) && !(r.acct_no || r.dob || r.phone)) : f === 'cashed' ? r.stage === 'cashed' : f === 'no_card' ? (open(r) && r.card_on_file === false) : r.stage === f);
+            const rows = base.filter(r => f === 'open' ? open(r) : f === 'no_identity' ? (open(r) && !(r.acct_no || r.dob || r.phone)) : f === 'cashed' ? r.stage === 'cashed' : f === 'no_card' ? (open(r) && r.card_on_file === false) : r.stage === f);
+            const sort = window._remSort;
+            if (sort && sort.key) {
+                const val = r => sort.key === 'amount' ? amt(r) : sort.key === 'reminders_sent' ? Number(r.reminders_sent || 0)
+                    : sort.key === 'check_date' ? _toISO(r.check_date)
+                    : sort.key === 'contact' ? String(r.ohmd_status || r.acct_no || r.email || '').toLowerCase()
+                    : String(r[sort.key] == null ? '' : r[sort.key]).toLowerCase();
+                rows.sort((a, b) => { const x = val(a), y = val(b); return (x < y ? -1 : x > y ? 1 : 0) * sort.dir; });
+            }
+            const head = document.getElementById('reminders-head');
+            if (head) head.innerHTML = REM_COLS.map(([k, label, cls]) => k
+                ? `<th class="sortable${cls ? ' ' + cls : ''}" onclick="sortReminders('${k}')" title="Sort by this column">${label}<span class="arr">${sort && sort.key === k ? (sort.dir > 0 ? '▲' : '▼') : ''}</span></th>`
+                : `<th>${label}</th>`).join('');
+            const cnt = document.getElementById('reminders-count');
+            if (cnt) cnt.textContent = `${nf(rows.length)} shown · ${money(rows.reduce((t, r) => t + amt(r), 0))}` + (win ? ` · ${win.field === 'dos' ? 'service' : 'check'} date ${win.from || '…'} → ${win.to || '…'}` : '');
             window._remindersShown = rows;
             if (!rows.length) {
                 body.innerHTML = `<tr><td colspan="8" class="empty-state">${data.rows.length ? 'Nothing under this tile.' : 'Nothing yet. Use <strong>▶ Run → Test on 1 check</strong> on the right.'}</td></tr>`;
@@ -2398,7 +2526,7 @@ window.scrollToEl = function(sel){
             body.innerHTML = rows.map((r, i) => `
                 <tr>
                   <td><span class="verdict-pill" style="color:${REMINDER_STAGES[r.stage] || 'var(--text-muted)'};font-weight:700">${esc(r.stage)}</span>${r.next_action === 'final' ? ' <span class="verdict-pill" style="color:var(--bad)">final notice</span>' : ''}</td>
-                  <td><strong>${esc(r.check_number)}</strong><div style="font-size:11px;color:var(--text-muted)">${esc(r.check_date || '')}</div></td>
+                  <td><strong>${esc(r.check_full || r.check_number)}</strong><div style="font-size:11px;color:var(--text-muted)">${esc(r.check_date || '')}</div></td>
                   <td>${esc(r.patient || '—')}<div style="font-size:11px;color:var(--text-muted)">${esc(r.dos || '')}${(r.claim_ids || []).length ? ' · claim ' + esc(r.claim_ids.join(', ')) + (r.claim_match ? ' (by ' + esc(r.claim_match) + ')' : '') : ' · no eCW claim matched'}</div></td>
                   <td class="num">${money(r.amount)}</td>
                   <td>${esc(r.bs_status || '—')}<div style="font-size:11px;color:var(--text-muted)">${r.in_hand ? 'at Helixona: ' + esc(r.in_hand_how) : r.cashed ? 'cashed ' + esc(r.cashed_date || '') : r.reconciled ? 'not received' : 'not reconciled yet'}</div></td>
@@ -2542,6 +2670,7 @@ window.scrollToEl = function(sel){
         function onDateFilterChange() {
             const bar = document.getElementById('date-filter');
             if (bar) bar.classList.toggle('active', dateFilterActive());
+            if (window.activeBot === 'reminders') { renderReminders(); return; }
             // Re-render from the cached load; a filter change should not cost
             // a 3MB refetch.
             if (window._allClaims) {

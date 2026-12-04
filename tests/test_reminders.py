@@ -351,7 +351,7 @@ class StatusMustBeKnown(unittest.TestCase):
         sm = run.summarize([{'stage': 'to verify', 'amount': '10.00'}])
         self.assertEqual((sm['to verify'], sm['to verify_amount']), (1, '10.00'))
         import dashboard
-        self.assertIn("tile('status not confirmed', sm['to verify'], 'to verify'", dashboard.DASHBOARD_HTML)
+        self.assertIn("tile('status not confirmed', st('to verify'), 'to verify'", dashboard.DASHBOARD_HTML)
 
 
 class ThroughOhMD(unittest.TestCase):
@@ -501,7 +501,46 @@ class Wiring(unittest.TestCase):
         for c in sending:
             self.assertIn('confirm:', c)
         self.assertIn('limit: 5', sending[0])
-        self.assertIn('if (a.confirm && !confirm(a.confirm)) return;', dashboard.DASHBOARD_HTML)
+        self.assertIn('if (a.confirm && !confirm(a.confirm + scope)) return;', dashboard.DASHBOARD_HTML)
+        for c in sending:
+            self.assertIn('dates: true', c)
+
+    def test_a_send_keeps_to_the_dates_on_screen(self):
+        # The operator, 2026-12-04: "send the reminders to last week's patients".
+        row = {'check_date': '11/30/2026', 'dos': '11/10/2026, 11/12/2026'}
+        self.assertIsNone(run.date_window({}))
+        self.assertTrue(run.in_window(row, None))
+        w = run.date_window({'date_field': 'check', 'date_from': '2026-11-27', 'date_to': '2026-12-04'})
+        self.assertEqual(w[0], 'check')
+        self.assertTrue(run.in_window(row, w))
+        self.assertFalse(run.in_window({**row, 'check_date': '11/20/2026'}, w))
+        self.assertFalse(run.in_window({**row, 'check_date': ''}, w), 'no date: not sent on a dated run')
+        d = run.date_window({'date_field': 'dos', 'date_from': '2026-11-01'})
+        self.assertEqual((d[0], d[2]), ('dos', None))
+        self.assertTrue(run.in_window(row, d))
+        self.assertFalse(run.in_window(row, run.date_window({'date_field': 'dos', 'date_to': '2026-10-31'})))
+        # A dated send run leaves the checks outside the range unsent.
+        contacts = {'claims': {'2187': {'email': 'jane@example.com'}}, 'patients': {}}
+        out, items, sent = TheRun()._run({'send': True, 'date_field': 'check', 'date_from': '2026-11-01', 'date_to': '2026-11-12'}, contacts=contacts)
+        self.assertEqual(sent, [], 'the fixture check is dated 10/20/2026')
+        out, items, sent = TheRun()._run({'send': True, 'date_field': 'check', 'date_from': '2026-10-15', 'date_to': '2026-10-31'}, contacts=contacts)
+        self.assertEqual(len(sent), 1)
+        os.environ.setdefault('SQS_QUEUE_URL', 'https://sqs.test/q')
+        import dashboard
+        h = dashboard.DASHBOARD_HTML
+        for piece in ("Object.assign(payload, { date_field: win.field, date_from: win.from, date_to: win.to })",
+                      "if (window.activeBot === 'reminders') { renderReminders(); return; }",
+                      'onclick="sortReminders(', 'id="reminders-search"', 'setReminderDates(7)'):
+            self.assertIn(piece, h)
+
+    def test_the_page_is_light_with_a_switch_to_dark(self):
+        os.environ.setdefault('SQS_QUEUE_URL', 'https://sqs.test/q')
+        import dashboard
+        h = dashboard.DASHBOARD_HTML
+        self.assertIn('--bg:#ffffff;', h)
+        self.assertIn(':root[data-theme="dark"]{', h)
+        self.assertIn('id="theme-btn"', h)
+        self.assertIn("localStorage.getItem('hx_theme') === 'dark'", h)
 
     def test_the_unit_and_the_contact_file(self):
         unit = os.path.join(REPO, 'infra', 'helixona-agent-reminders.service')

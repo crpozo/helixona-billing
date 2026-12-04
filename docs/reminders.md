@@ -208,3 +208,18 @@ Shield showed it "Void & Reissued" — its reminder was in the send list.
   (tile *cashed*), is counted apart from the checks still with patients, and
   appears on no sheet of the review workbook.
 
+## Filters, sorting and a dated send (2026-12-04)
+
+- The **Dates** bar at the top filters the Reminders table too: *Service date*
+  or *Check date*, from → to. Quick choices sit above the table (*Checks of
+  the last 7 days*, *Last 30 days*, *All dates*), next to a search box
+  (patient, check number, claim). The tiles count what is filtered.
+- Every column header sorts the table; a second click reverses it.
+- **Send the reminders** and **Send the first 5 (pilot)** keep to that date
+  range: the question before sending says "ONLY checks with check date … to …"
+  or "ALL dates". The task carries `date_field` (`check` | `dos`),
+  `date_from`, `date_to`; the run logs the step `window` with how many due
+  reminders were kept. A check with no date is not sent on a dated run.
+- *View draft* opens the message in a panel instead of a browser alert.
+- The dashboard is light by default; the moon in the header switches to dark
+  and the browser remembers it.
