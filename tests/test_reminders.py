@@ -3,7 +3,7 @@ when a reminder is due, what it says, and that nothing reaches a patient
 unless the task says send (the operator, 2026-11-12)."""
 import os
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from unittest import mock
 
 from src.reminders import ecw, run
@@ -221,7 +221,7 @@ class FakeTable:
 
 
 class TheRun(unittest.TestCase):
-    def _run(self, body, contacts=None, prev=(), kw=None):
+    def _run(self, body, contacts=None, prev=(), kw=None, read_on='2026-11-12 08:00:00'):
         table = FakeTable(prev)
         sent = []
 
@@ -232,7 +232,7 @@ class TheRun(unittest.TestCase):
         def fake_scan(t, **kw):
             return list(t.items.values()) if isinstance(t, FakeTable) else t
         aws = mock.Mock()
-        aws.dynamodb.Table.side_effect = lambda name: [eob()] if name == run.EOB_TABLE else []
+        aws.dynamodb.Table.side_effect = lambda name: [eob(status_checked_at=read_on)] if name == run.EOB_TABLE else []
         with mock.patch.object(run, 'ensure_table', return_value=table), \
                 mock.patch.object(run, 'scan_all', side_effect=fake_scan), \
                 mock.patch.object(run, 'load_contacts', return_value=contacts or {'claims': {}, 'patients': {}}), \
@@ -273,6 +273,52 @@ class TheRun(unittest.TestCase):
         self.assertEqual(sent, [])
         self.assertEqual(out['owed'], 1)
         self.assertEqual(out['no_email'], 1)
+
+
+class StatusMustBeKnown(unittest.TestCase):
+    """The operator, 2026-12-04: a check that is not in the tracker, and
+    whose status at Blue Shield was not read lately, gets no message —
+    nobody knows today whether it was cashed."""
+    D = date(2026, 12, 4)
+
+    def _row(self, read_on, **kw):
+        rows = run.patient_checks([eob(status_checked_at=read_on, **kw)], fresh_after=self.D - timedelta(days=3))
+        return rows[0]
+
+    def test_read_today_the_reminder_is_due(self):
+        r = self._row('2026-12-04 01:00:00')
+        self.assertTrue(r['status_fresh'])
+        self.assertEqual(run.plan(r, {}, run.load_policy(), self.D), ('to remind', 'first'))
+
+    def test_read_days_ago_it_is_held(self):
+        r = self._row('2026-11-25 01:00:00')
+        self.assertFalse(r['status_fresh'])
+        self.assertEqual(run.plan(r, {}, run.load_policy(), self.D), ('to verify', ''))
+
+    def test_never_read_it_is_held(self):
+        self.assertEqual(run.plan(self._row(''), {}, run.load_policy(), self.D), ('to verify', ''))
+
+    def test_a_follow_up_reminder_is_held_too(self):
+        prev = {'reminders_sent': 1, 'last_reminder_at': '2026-11-20', 'deadline': '2026-12-20'}
+        self.assertEqual(run.plan(self._row('2026-11-25 01:00:00'), prev, run.load_policy(), self.D), ('to verify', ''))
+
+    def test_a_check_already_at_helixona_is_received_whatever_its_age(self):
+        rows = run.patient_checks([eob(status_checked_at='')], held=[{'check_number': '31401901', 'in_tracker': True}],
+                                  fresh_after=self.D)
+        self.assertEqual(run.plan(rows[0], {}, run.load_policy(), self.D), ('received', ''))
+
+    def test_a_send_run_on_a_stale_status_sends_nothing(self):
+        out, items, sent = TheRun()._run({'send': True}, contacts={'claims': {'2187': {'email': 'jane@example.com'}}, 'patients': {}},
+                                         read_on='2026-11-01 08:00:00')
+        self.assertEqual(sent, [])
+        self.assertEqual(items['31401901']['stage'], 'to verify')
+
+    def test_it_is_counted_and_shown(self):
+        sm = run.summarize([{'stage': 'to verify', 'amount': '10.00'}])
+        self.assertEqual((sm['to verify'], sm['to verify_amount']), (1, '10.00'))
+        self.assertEqual(run.load_policy()['status_max_age_days'], 3)
+        import dashboard
+        self.assertIn("tile('status not confirmed', sm['to verify'], 'to verify'", dashboard.DASHBOARD_HTML)
 
 
 class ThroughOhMD(unittest.TestCase):

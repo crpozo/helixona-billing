@@ -57,8 +57,8 @@ def review_lists(rows, policy, today=None):
                        else 'eCW gave nothing to prove the patient in OhMD' if channel == 'ohmd' else 'eCW has no e-mail for this patient')
                 to_call.append([r.get('patient', ''), r.get('phone', ''), r.get('check_number', ''), r.get('check_date', ''), _amount(r),
                                 r.get('dos', ''), claim, r.get('bs_status', ''), 'yes' if r.get('cashed') else 'no', why])
-        elif stage in ('in the mail', 'reminded', 'deadline passed'):
-            waiting.append(base + [stage, int(r.get('reminders_sent') or 0), r.get('last_reminder_at', ''), r.get('deadline', '')])
+        elif stage in ('in the mail', 'to verify', 'reminded', 'deadline passed'):
+            waiting.append(base + ['Blue Shield status not confirmed — not sent' if stage == 'to verify' else stage, int(r.get('reminders_sent') or 0), r.get('last_reminder_at', ''), r.get('deadline', '')])
     to_send.sort(key=lambda x: (x[0], x[3]))
     to_call.sort(key=lambda x: (x[0], x[2]))
     summary = {

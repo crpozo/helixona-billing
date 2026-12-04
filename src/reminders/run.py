@@ -48,8 +48,8 @@ POLICY_FILE = os.path.join(_ROOT, 'data', 'patient_check_reminder.json')
 # "patients": {"DOE, JANE": {"email": "...", "phone": "..."}}}
 CONTACTS_FILE = os.environ.get('PATIENT_CONTACTS', '/opt/helixona-agent/data/patient_contacts.json')
 DEFAULTS = {'clinic': 'Helixona', 'phone': '', 'from': '', 'deadline_days': 14, 'reminder_every_days': 5, 'max_reminders': 3,
-            'mail_days': 7}
-OPEN_STAGES = ('in the mail', 'to remind', 'reminded', 'deadline passed')
+            'mail_days': 7, 'status_max_age_days': 3}
+OPEN_STAGES = ('in the mail', 'to remind', 'to verify', 'reminded', 'deadline passed')
 CLAIMS_TABLE = 'helixona-claims'
 PRIORITY_TABLE = 'helixona-priority'
 
@@ -90,7 +90,7 @@ def load_policy(path=None):
         logger.error(f"  ❌ reminder policy not read ({e}) — nothing can be composed")
         raw = {}
     p = {**DEFAULTS, **{k: v for k, v in raw.items() if not str(k).startswith('_')}}
-    for k in ('deadline_days', 'reminder_every_days', 'max_reminders', 'mail_days'):
+    for k in ('deadline_days', 'reminder_every_days', 'max_reminders', 'mail_days', 'status_max_age_days'):
         p[k] = int(p[k])
     return p
 
@@ -143,12 +143,15 @@ def first_name(patient):
     return words[0].capitalize() if words else 'there'
 
 
-def patient_checks(eobs, held=(), since=None):
+def patient_checks(eobs, held=(), since=None, fresh_after=None):
     """Blue Shield's checks made out to the patient, one row per check.
 
     `eobs`: helixona-eobs items. `held`: helixona-checks items — what says
     whether Helixona has the check (a scan, the tracker, a payment in eCW).
-    `since`: leave out checks issued before this date."""
+    `since`: leave out checks issued before this date. `fresh_after`: Blue
+    Shield's status counts as known only when it was read on or after this
+    date; older, and nobody can say the check is still uncashed, so no
+    message goes out for it (the operator, 2026-12-04)."""
     held_by = {norm_check(h.get('check_number')): h for h in held or ()}
     out = []
     for q in eobs:
@@ -172,7 +175,10 @@ def patient_checks(eobs, held=(), since=None):
         h = held_by.get(key, {})
         how = [w for w, k in (('scan', 'has_copy'), ('tracker', 'in_tracker'), ('eCW payment', 'in_ecw')) if h.get(k)]
         status = norm_text(q.get('check_status'))
+        read_on = max((d for d in (_date(q.get('status_checked_at')), _date(q.get('captured_at'))) if d), default=None)
         out.append({
+            'status_read_on': read_on.isoformat() if read_on else '',
+            'status_fresh': fresh_after is None or bool(read_on and read_on >= fresh_after),
             'check_number': key,
             'amount': money(q.get('check_amount')),
             'check_date': norm_text(q.get('check_date')),
@@ -227,7 +233,7 @@ def match_by_patient(row, index):
     return [latest[1]], 'patient (another visit)'
 
 
-def plan(row, prev, policy, today):
+def _plan(row, prev, policy, today):
     """(stage, action) for one check. action: '' (nothing to send now),
     'first', 'reminder' or 'final'."""
     if row.get('in_hand'):
@@ -250,6 +256,16 @@ def plan(row, prev, policy, today):
     if (today - last).days >= policy['reminder_every_days']:
         return 'to remind', 'final' if n + 1 >= policy['max_reminders'] else 'reminder'
     return 'reminded', ''
+
+
+def plan(row, prev, policy, today):
+    """(stage, action). A reminder that is due is held as 'to verify' when
+    Blue Shield's status for the check was not read recently: the check is
+    not at Helixona, and whether it was cashed is not known today."""
+    stage, action = _plan(row, prev, policy, today)
+    if stage == 'to remind' and row.get('status_fresh') is False:
+        return 'to verify', ''
+    return stage, action
 
 
 def compose(policy, row, deadline, action='first', channel='email'):
@@ -295,7 +311,7 @@ def summarize(rows):
         # A string, to the cent: DynamoDB takes no float, and money is not one.
         return f"{sum(float(r.get('amount') or 0) for r in rows if sel(r)):.2f}"
     out = {'checks': len(rows), 'amount': total(lambda r: True)}
-    for st in ('in the mail', 'to remind', 'reminded', 'deadline passed', 'received', 'voided'):
+    for st in ('in the mail', 'to remind', 'to verify', 'reminded', 'deadline passed', 'received', 'voided'):
         out[st] = sum(1 for r in rows if r.get('stage') == st)
         out[st + '_amount'] = total(lambda r, st=st: r.get('stage') == st)
     out['outstanding'] = sum(1 for r in rows if r.get('stage') in OPEN_STAGES)
@@ -355,14 +371,14 @@ def run_patient_check_reminders(aws_client, body, login=None, get_page=None, ope
             progress('blue_shield', f"portal not read ({str(e)[:100]}) — using the checks on file")
     eobs = scan_all(aws_client.dynamodb.Table(EOB_TABLE),
                     ProjectionExpression='check_eft, check_amount, check_status, check_date, cashed_date, '
-                                         'payee_name, paid_to_member, claims')
+                                         'payee_name, paid_to_member, claims, status_checked_at, captured_at')
     try:
         held = scan_all(aws_client.dynamodb.Table(CHECKS_TABLE),
                         ProjectionExpression='check_number, has_copy, in_tracker, in_ecw')
     except Exception as e:
         logger.warning(f"  ⚠️ {CHECKS_TABLE} not read ({str(e)[:100]}) — no check can be shown as received")
         held = []
-    rows = patient_checks(eobs, held, since)
+    rows = patient_checks(eobs, held, since, fresh_after=today - timedelta(days=policy['status_max_age_days']))
     if only:
         rows = [r for r in rows if r['check_number'] == only]
     if not body.get('blue_shield'):

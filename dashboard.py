@@ -2341,7 +2341,7 @@ window.scrollToEl = function(sel){
 
         // ---- Reminders (Blue Shield checks mailed to patients) ----
         window._remindersFilter = window._remindersFilter || 'open';
-        const REMINDER_STAGES = {'in the mail': 'var(--text-muted)', 'to remind': 'var(--warning)', 'reminded': 'var(--info)', 'deadline passed': 'var(--bad)', 'received': 'var(--success)', 'voided': 'var(--text-muted)'};
+        const REMINDER_STAGES = {'in the mail': 'var(--text-muted)', 'to remind': 'var(--warning)', 'to verify': 'var(--bad)', 'reminded': 'var(--info)', 'deadline passed': 'var(--bad)', 'received': 'var(--success)', 'voided': 'var(--text-muted)'};
         function setRemindersFilter(f) { window._remindersFilter = f; renderReminders(); }
         function showReminderDraft(i) {
             const r = (window._remindersShown || [])[i];
@@ -2354,7 +2354,7 @@ window.scrollToEl = function(sel){
             const nf = n => Number(n || 0).toLocaleString('en-US');
             const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[ch]));
             const money = v => (v === '' || v == null) ? '' : '$' + Number(String(v).replace(/[^0-9.-]/g, '') || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-            const open = r => r.stage === 'in the mail' || r.stage === 'to remind' || r.stage === 'reminded' || r.stage === 'deadline passed';
+            const open = r => r.stage === 'in the mail' || r.stage === 'to remind' || r.stage === 'to verify' || r.stage === 'reminded' || r.stage === 'deadline passed';
             const meta = document.getElementById('reminders-meta');
             if (meta) meta.textContent = data.rows.length ? `${nf(sm.outstanding)} checks with patients · ${money(sm.outstanding_amount)} · ${sm.run_at ? 'last run ' + sm.run_at + ' (' + (sm.mode || '') + ')' : ''}` : '';
             if (window.activeBot === 'reminders') {
@@ -2376,6 +2376,7 @@ window.scrollToEl = function(sel){
                 tiles.innerHTML = data.rows.length ? [
                     tile('with patients', sm.outstanding, 'open', 'var(--text-secondary)', money(sm.outstanding_amount) + ' not received'),
                     tile('reminder due', sm['to remind'], 'to remind', 'var(--warning)', 'a message is drafted'),
+                    ...(sm['to verify'] ? [tile('status not confirmed', sm['to verify'], 'to verify', 'var(--bad)', 'not sent: Blue Shield not read lately')] : []),
                     tile('in the mail', sm['in the mail'], 'in the mail', 'var(--text-muted)', 'just issued, not chased yet'),
                     tile('reminded', sm['reminded'], 'reminded', 'var(--info)', 'waiting for the patient'),
                     tile('deadline passed', sm['deadline passed'], 'deadline passed', 'var(--bad)', money(sm['deadline passed_amount']) + ' · a person decides'),
@@ -3940,7 +3941,7 @@ def api_bank_csv():
 
 def _reminder_rows():
     from src.reminders.run import summarize as _sum, REMINDERS_TABLE
-    order = {'deadline passed': 0, 'to remind': 1, 'reminded': 2, 'in the mail': 3, 'received': 4, 'voided': 5}
+    order = {'deadline passed': 0, 'to remind': 1, 'to verify': 1, 'reminded': 2, 'in the mail': 3, 'received': 4, 'voided': 5}
     items = scan_all(dynamodb.Table(REMINDERS_TABLE))
     meta = next((it for it in items if it.get('check_number') == '_summary'), {})
     run = next((it for it in items if it.get('check_number') == '_run'), {})

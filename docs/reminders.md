@@ -183,3 +183,15 @@ are made out to patients, whether the e-mail was found in eCW
 draft appears on the row (**View draft**). The button that opens the
 patient's information (`PATIENT_INFO` in src/reminders/ecw.py) is the part
 to tune against the real screen.
+
+## A status that is not known holds the message (2026-12-04)
+
+A reminder is sent only for a check that is **not at Helixona** (no scan, not
+in the tracker, no payment in eCW) **and** whose status at Blue Shield was
+read in the last `status_max_age_days` days (3, in
+`data/patient_check_reminder.json`). When the portal was not read lately —
+it did not load, or the run was started without the Blue Shield step — the
+check moves to the stage **to verify** (tile *status not confirmed*): no
+draft, no message, and the review workbook lists it under *Not due now* as
+"Blue Shield status not confirmed — not sent". Running *Find new checks and
+draft* reads the portal again and frees the ones whose status it confirms.
