@@ -2341,7 +2341,7 @@ window.scrollToEl = function(sel){
 
         // ---- Reminders (Blue Shield checks mailed to patients) ----
         window._remindersFilter = window._remindersFilter || 'open';
-        const REMINDER_STAGES = {'in the mail': 'var(--text-muted)', 'to remind': 'var(--warning)', 'to verify': 'var(--bad)', 'reminded': 'var(--info)', 'deadline passed': 'var(--bad)', 'received': 'var(--success)', 'voided': 'var(--text-muted)'};
+        const REMINDER_STAGES = {'in the mail': 'var(--text-muted)', 'to remind': 'var(--warning)', 'to verify': 'var(--bad)', 'reminded': 'var(--info)', 'deadline passed': 'var(--bad)', 'received': 'var(--success)', 'cashed': 'var(--success)', 'voided': 'var(--text-muted)'};
         function setRemindersFilter(f) { window._remindersFilter = f; renderReminders(); }
         function showReminderDraft(i) {
             const r = (window._remindersShown || [])[i];
@@ -2381,7 +2381,7 @@ window.scrollToEl = function(sel){
                     tile('reminded', sm['reminded'], 'reminded', 'var(--info)', 'waiting for the patient'),
                     tile('deadline passed', sm['deadline passed'], 'deadline passed', 'var(--bad)', money(sm['deadline passed_amount']) + ' · a person decides'),
                     tile('not read in eCW', sm.no_identity, 'no_identity', 'var(--bad)', 'nothing yet to prove the patient'),
-                    tile('cashed by patient', sm.cashed_by_patient, 'cashed', 'var(--warning)', 'Blue Shield shows it cashed'),
+                    tile('cashed', sm['cashed'], 'cashed', 'var(--success)', 'Blue Shield shows it cashed · no reminder'),
                     ...(sm.no_card ? [tile('no card on file', sm.no_card, 'no_card', 'var(--bad)', 'eCW has no card to charge')] : []),
                     tile('received', sm['received'], 'received', 'var(--success)', 'the check is at Helixona'),
                 ].join('') : '';
@@ -2389,7 +2389,7 @@ window.scrollToEl = function(sel){
             const body = document.getElementById('reminders-body');
             if (!body) return;
             const f = window._remindersFilter;
-            const rows = data.rows.filter(r => f === 'open' ? open(r) : f === 'no_identity' ? (open(r) && !(r.acct_no || r.dob || r.phone)) : f === 'cashed' ? (open(r) && r.cashed) : f === 'no_card' ? (open(r) && r.card_on_file === false) : r.stage === f);
+            const rows = data.rows.filter(r => f === 'open' ? open(r) : f === 'no_identity' ? (open(r) && !(r.acct_no || r.dob || r.phone)) : f === 'cashed' ? r.stage === 'cashed' : f === 'no_card' ? (open(r) && r.card_on_file === false) : r.stage === f);
             window._remindersShown = rows;
             if (!rows.length) {
                 body.innerHTML = `<tr><td colspan="8" class="empty-state">${data.rows.length ? 'Nothing under this tile.' : 'Nothing yet. Use <strong>▶ Run → Test on 1 check</strong> on the right.'}</td></tr>`;
@@ -3941,7 +3941,7 @@ def api_bank_csv():
 
 def _reminder_rows():
     from src.reminders.run import summarize as _sum, REMINDERS_TABLE
-    order = {'deadline passed': 0, 'to remind': 1, 'to verify': 1, 'reminded': 2, 'in the mail': 3, 'received': 4, 'voided': 5}
+    order = {'deadline passed': 0, 'to remind': 1, 'to verify': 1, 'reminded': 2, 'in the mail': 3, 'received': 4, 'cashed': 4, 'voided': 5}
     items = scan_all(dynamodb.Table(REMINDERS_TABLE))
     meta = next((it for it in items if it.get('check_number') == '_summary'), {})
     run = next((it for it in items if it.get('check_number') == '_run'), {})

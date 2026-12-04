@@ -111,7 +111,20 @@ class FoundOnTheFirstRealRun(unittest.TestCase):
         row = {'in_hand': False, 'voided': False, 'cashed': False, 'check_date': '11/12/2026'}
         self.assertEqual(run.plan(row, {}, POLICY, TODAY), ('in the mail', ''))
         self.assertEqual(run.plan({**row, 'check_date': '10/30/2026'}, {}, POLICY, TODAY), ('to remind', 'first'))
-        self.assertEqual(run.plan({**row, 'cashed': True}, {}, POLICY, TODAY), ('to remind', 'first'), 'cashed: it arrived')
+
+    def test_a_cashed_check_is_never_chased(self):
+        # The clinic, 2026-12-04: cashed by Helixona or by the patient, no reminder.
+        row = {'in_hand': False, 'voided': False, 'cashed': True, 'check_date': '10/30/2026'}
+        self.assertEqual(run.plan(row, {}, POLICY, TODAY), ('cashed', ''))
+        prev = {'reminders_sent': 1, 'last_reminder_at': '2026-10-01', 'deadline': '2026-12-30'}
+        self.assertEqual(run.plan(row, prev, POLICY, TODAY), ('cashed', ''))
+        self.assertEqual(run.plan({**row, 'in_hand': True}, {}, POLICY, TODAY), ('received', ''))
+        assigned = run.patient_checks([eob(status='Check Number Assigned', check_date='10/30/2026')])[0]
+        self.assertEqual(run.plan(assigned, {}, POLICY, TODAY), ('to remind', 'first'))
+        got = run.patient_checks([eob(status='Check Cashed')])[0]
+        self.assertEqual(run.plan(got, {}, POLICY, TODAY), ('cashed', ''))
+        sm = run.summarize([{'stage': 'cashed', 'amount': '5.00', 'cashed': True}])
+        self.assertEqual((sm['cashed'], sm['outstanding'] if 'outstanding' in sm else 0), (1, 0))
 
 
 class TheMessage(unittest.TestCase):

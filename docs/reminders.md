@@ -194,3 +194,13 @@ moves to the stage **to verify** (tile *status not confirmed*) and gets no
 message until a run reads the portal again. With it off, a check Blue Shield
 no longer lists — its claim reopened, paid $0 — is still in the send list:
 the review workbook is where a person takes it out.
+
+## What Blue Shield's status means (the clinic, 2026-12-04)
+
+- **Check Number Assigned** — the check is ready to chase: the reminder is due
+  (after `mail_days`).
+- **Check Cashed** — Helixona cashed it, or the patient did; Blue Shield does
+  not say which. **No reminder, ever**: the check takes the stage `cashed`
+  (tile *cashed*), is counted apart from the checks still with patients, and
+  appears on no sheet of the review workbook.
+

@@ -265,6 +265,11 @@ def plan(row, prev, policy, today):
     """(stage, action). A reminder that is due is held as 'to verify' when
     Blue Shield's status for the check was not read recently: the check is
     not at Helixona, and whether it was cashed is not known today."""
+    # The clinic, 2026-12-04: "Check Cashed means Helixona cashed or the
+    # patient cashed. We don't have to send any reminder." Blue Shield does
+    # not say who cashed it, so a cashed check is never chased.
+    if row.get('cashed') and not row.get('in_hand') and not row.get('voided'):
+        return 'cashed', ''
     stage, action = _plan(row, prev, policy, today)
     if stage == 'to remind' and row.get('status_fresh') is False:
         return 'to verify', ''
@@ -314,7 +319,7 @@ def summarize(rows):
         # A string, to the cent: DynamoDB takes no float, and money is not one.
         return f"{sum(float(r.get('amount') or 0) for r in rows if sel(r)):.2f}"
     out = {'checks': len(rows), 'amount': total(lambda r: True)}
-    for st in ('in the mail', 'to remind', 'to verify', 'reminded', 'deadline passed', 'received', 'voided'):
+    for st in ('in the mail', 'to remind', 'to verify', 'reminded', 'deadline passed', 'received', 'cashed', 'voided'):
         out[st] = sum(1 for r in rows if r.get('stage') == st)
         out[st + '_amount'] = total(lambda r, st=st: r.get('stage') == st)
     out['outstanding'] = sum(1 for r in rows if r.get('stage') in OPEN_STAGES)

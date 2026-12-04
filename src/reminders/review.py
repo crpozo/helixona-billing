@@ -109,7 +109,7 @@ def review_workbook(rows, policy, today=None):
             ('Cannot be messaged — to be called', sm['to_call']), ('  amount they cover', sm['to_call_amount']),
             ('Not due now (in the mail, already reminded, past the deadline)', sm['waiting']), ('', ''),
             ('The rules', ''),
-            ('  First notice', f"once the check is {policy.get('mail_days', 7)} days old (or cashed)"),
+            ('  First notice', f"once the check is {policy.get('mail_days', 7)} days old; never for a check Blue Shield shows as cashed"),
             ('  Then', f"a reminder every {policy.get('reminder_every_days', 5)} days, {policy.get('max_reminders', 3)} messages at most; the last is the final notice"),
             ('  Deadline', f"{policy.get('deadline_days', 14)} days after the first notice; it does not move"),
             ('  After the deadline', 'no more messages; a person decides — the bot never charges a card'), ('', ''),
