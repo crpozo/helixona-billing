@@ -307,9 +307,14 @@ class StatusMustBeKnown(unittest.TestCase):
                                   fresh_after=self.D)
         self.assertEqual(run.plan(rows[0], {}, run.load_policy(), self.D), ('received', ''))
 
-    def test_a_send_run_on_a_stale_status_sends_nothing(self):
-        out, items, sent = TheRun()._run({'send': True}, contacts={'claims': {'2187': {'email': 'jane@example.com'}}, 'patients': {}},
-                                         read_on='2026-11-01 08:00:00')
+    def test_the_hold_is_off_unless_the_policy_turns_it_on(self):
+        contacts = {'claims': {'2187': {'email': 'jane@example.com'}}, 'patients': {}}
+        out, items, sent = TheRun()._run({'send': True}, contacts=contacts, read_on='2026-11-01 08:00:00')
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(run.load_policy()['status_max_age_days'], 0)
+        with mock.patch.dict(run.DEFAULTS, {'status_max_age_days': 3}), \
+                mock.patch.object(run, 'load_policy', lambda path=None: {**POLICY, 'status_max_age_days': 3}):
+            out, items, sent = TheRun()._run({'send': True}, contacts=contacts, read_on='2026-11-01 08:00:00')
         self.assertEqual(sent, [])
         self.assertEqual(items['31401901']['stage'], 'to verify')
 
@@ -322,7 +327,6 @@ class StatusMustBeKnown(unittest.TestCase):
     def test_it_is_counted_and_shown(self):
         sm = run.summarize([{'stage': 'to verify', 'amount': '10.00'}])
         self.assertEqual((sm['to verify'], sm['to verify_amount']), (1, '10.00'))
-        self.assertEqual(run.load_policy()['status_max_age_days'], 3)
         import dashboard
         self.assertIn("tile('status not confirmed', sm['to verify'], 'to verify'", dashboard.DASHBOARD_HTML)
 
