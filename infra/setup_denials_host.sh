@@ -83,6 +83,8 @@ Requires=x11vnc-$DISPLAY_NO.service
 Type=simple
 ExecStart=$(command -v websockify || echo /usr/bin/websockify) --web=$NOVNC_WEB $NOVNC_PORT localhost:$RFB_PORT
 Restart=always
+# The PIN at this screen's door and the VNC password off: run
+# sudo bash $APP/vnc_use_pin.sh after this script (it is safe to run again).
 RestartSec=3
 
 [Install]
@@ -136,3 +138,10 @@ Done. Two things only the AWS console can do:
   • If the queue could not be created above, create it there and add the URL to .env.
 Then in the dashboard: the bot's tab → Live screen, and ▶ Run → its test card.
 MSG
+
+# A new screen starts with the VNC password; the dashboard's PIN replaces it.
+if [ -f "$APP/vnc_use_pin.sh" ]; then
+    echo "── The PIN at the new screen's door ──"
+    bash "$APP/vnc_use_pin.sh" | tail -6
+fi
+

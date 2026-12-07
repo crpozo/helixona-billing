@@ -90,7 +90,7 @@ vnc_units=()
 for f in /etc/systemd/system/*.service; do
   grep -Eq '^ExecStart=.*x11vnc' "$f" || continue
   u=$(basename "$f")
-  grep -q -- '-rfbauth' "$f" || { echo "  = $u has no password"; continue; }
+  grep -Eq '^ExecStart=.*-rfbauth' "$f" || { echo "  = $u has no password"; continue; }   # the start line only: a comment may still name it
   if ! grep -Eq '^ExecStart=.*-localhost' "$f"; then echo "  ⚠️ $u does not listen on localhost only — its password stays"; continue; fi
   cp -n "$f" "$f.bak-pin"
   sed -i -E '/^ExecStart=/ s# -rfbauth [^ ]+# -nopw#' "$f"
