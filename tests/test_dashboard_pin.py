@@ -182,5 +182,14 @@ class ScreensBehindThePin(unittest.TestCase):
         self.assertIn('@.service', sh, 'template units are restarted by instance')
 
 
+class FacingTheInternet(unittest.TestCase):
+    def test_no_debugger_and_no_key_in_the_log(self):
+        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        src = open(os.path.join(here, 'dashboard.py'), encoding='utf-8').read()
+        self.assertNotIn('debug=True', src)
+        self.assertIn("debug=os.environ.get('DASHBOARD_DEBUG', '') == '1'", src)
+        self.assertNotIn('admin?key={admin_key()}', src)
+
+
 if __name__ == '__main__':
     unittest.main()

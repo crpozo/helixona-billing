@@ -45,7 +45,8 @@ EC2_IP = "54.189.175.233"
 # /admin?key=<DASHBOARD_ADMIN_KEY> once sets a signed cookie naming the
 # admin's e-mail; /api/usage answers only to that cookie. The key comes from
 # .env (DASHBOARD_ADMIN_KEY) or, failing that, is generated once into
-# data/.admin_key on the host (git-ignored) and printed in the dashboard log.
+# data/.admin_key on the host (git-ignored); read it there (sudo cat). It is
+# not printed in the log.
 ADMIN_EMAIL = os.environ.get('DASHBOARD_ADMIN_EMAIL', 'carlos@mindfultech.ec').strip().lower()
 ADMIN_KEY_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', '.admin_key')
 ADMIN_COOKIE = 'hx_admin'
@@ -5672,6 +5673,13 @@ if __name__ == '__main__':
     print("\n" + "="*50)
     print("  Helixona Dashboard — http://localhost:5050")
     print("  Audit log      — http://localhost:5050/audit")
-    print(f"  Super admin    — http://localhost:5050/admin?key={admin_key()}  ({ADMIN_EMAIL}; sets the cookie for the Claude credits meter)")
+    # The key itself is no longer printed: the log is shown by every deploy
+    # and was pasted into a chat (2026-12-07). It also signs the PIN cookie.
+    admin_key()
+    print(f"  Super admin    — /admin?key=<the key in data/.admin_key>  ({ADMIN_EMAIL}; on the host: sudo cat {ADMIN_KEY_FILE})")
     print("="*50 + "\n")
-    app.run(host='0.0.0.0', port=5050, debug=True)
+    # Debug off (2026-12-07): this server faces the internet, and Flask's
+    # debugger answers before the PIN is asked. DASHBOARD_DEBUG=1 turns it on
+    # for work on a laptop only. Without the reloader a code change needs a
+    # restart, which every deploy does.
+    app.run(host='0.0.0.0', port=5050, debug=os.environ.get('DASHBOARD_DEBUG', '') == '1', threaded=True)
