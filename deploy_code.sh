@@ -31,6 +31,21 @@ else
     }
 fi
 
+# On a Mac whose Desktop syncs with iCloud, a file can be "in the cloud":
+# the first read of it is cancelled while it downloads ("scp: read local
+# ...: Operation canceled", 2026-12-07, twice) and the deploy stopped half
+# way, code copied and nothing restarted. Read every file scp will send
+# first, a few times if need be, so they are on disk before anything moves.
+for attempt in 1 2 3 4 5; do
+    if cat infra/*.service infra/*.timer infra/*.sh > /dev/null 2>&1; then break; fi
+    echo "  (waiting for iCloud to hand over infra/ — try $attempt)"
+    sleep 3
+    if [ "$attempt" = 5 ]; then
+        echo "❌ infra/ could not be read from this disk. Nothing was deployed. Run the command again."
+        exit 1
+    fi
+done
+
 echo
 echo "Deploying Helixona Billing Agent to $EC2_IP..."
 
