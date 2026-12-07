@@ -541,6 +541,7 @@ class Wiring(unittest.TestCase):
         self.assertIn(':root[data-theme="dark"]{', h)
         self.assertIn('id="theme-btn"', h)
         self.assertIn("localStorage.getItem('hx_theme') === 'dark'", h)
+        self.assertIn(':root:not([data-theme="dark"]) .tb{', h, 'the white logo needs a dark ground')
 
     def test_the_unit_and_the_contact_file(self):
         unit = os.path.join(REPO, 'infra', 'helixona-agent-reminders.service')

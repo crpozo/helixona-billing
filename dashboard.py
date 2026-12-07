@@ -696,6 +696,12 @@ th.sortable .arr{display:inline-block;width:10px;margin-left:4px;color:var(--acc
 .draft-head span{font-size:11px;color:var(--text-muted)}
 .draft-body{padding:16px 18px;overflow:auto;white-space:pre-wrap;font-size:13px;line-height:1.55;color:var(--text-primary)}
 .theme-btn{font-size:14px;line-height:1;padding:8px 11px}
+/* The logo is white: on the light page the top bar keeps a dark ground, with the dark tokens for everything inside it. */
+:root:not([data-theme="dark"]) .tb{
+  --bg:#07070a;--bg2:#0c0c12;--panel:#0f0f16;--card:#171722;--card2:#1a1a24;--bdr:#2a2a38;--bdr2:#34344a;
+  --accent:#CDB486;--accent2:#b09968;--success:#10b981;--warning:#f59e0b;--bad:#ef4444;--info:#3b82f6;
+  --text-primary:#f1f5f9;--text-secondary:#a8b4c6;--text-muted:#8491a5;--text-dim:#64748b;
+  background:#0c0c12;border-radius:14px;padding:10px 16px;color:var(--text-primary)}
 :root:not([data-theme="dark"]) .btn-run,:root:not([data-theme="dark"]) .btn-primary,:root:not([data-theme="dark"]) .hcfa-tab.active{color:#fff}
 .card,.task-card,.hero,.claims-section,.chk-tile{box-shadow:var(--shadow)}
 /* run status: a dot on each tab, one line in the Run panel, a small notice */
