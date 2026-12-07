@@ -342,7 +342,7 @@ class TheCaptureIsSafeToRepeat(unittest.TestCase):
         self.assertIn('def _open_check_link(page, check):', c)
         self.assertIn('Back to search results', c)
         self.assertIn("page.go_back(", c)
-        self.assertLess(c.index('Back to search results'), c.index('page.click(link, timeout=10000)'))
+        self.assertLess(c.index('Back to search results'), c.index('_click_through(page, link, check)'))
         # The results page itself is never left: back would drop the search.
         self.assertIn("on_details = ", c)
         self.assertIn('_open_check_link(page, check)', c[c.index('def _capture_check('):])

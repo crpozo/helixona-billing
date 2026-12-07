@@ -90,7 +90,7 @@ class AnUncashedCheckIsAskedAgain(unittest.TestCase):
     def test_a_full_walk_refreshes_and_a_capped_one_does_not(self):
         src = _read('src/eob/capture.py')
         self.assertIn("refresh = bool(body.get('refresh', not limit and not only))", src)
-        self.assertIn('if done.get(ck) and not force and ck in stale:', src)
+        self.assertIn('if done.get(ck) and not force and ck in stale and not refresh_off:', src)
 
 
 class AMisreadDigitIsOneCheckNotTwo(unittest.TestCase):
@@ -286,6 +286,50 @@ class AChangedFileIsReadOnce(unittest.TestCase):
         with mock.patch.object(run_mod, '_sources', return_value=([{'path': self.PATH, 'etag': 'v2'}], lambda it, d: '/tmp/x.pdf', 'sharepoint')), \
                 mock.patch.object(run_mod, 'read_check', side_effect=AssertionError('read again')):
             self.assertEqual(run_mod.read_new_copies(_Aws(table), table, {}), (0, 1, 0))
+
+
+
+
+class AClickThatDoesNotLand(unittest.TestCase):
+    """2026-12-07: with the link on screen, twelve clicks in a row timed out
+    at 10 s each, and 600 checks were still to be asked."""
+
+    def _page(self, fail_clicks):
+        from unittest import mock
+        page, el = mock.Mock(), mock.Mock()
+        el.is_visible.return_value = True
+        page.query_selector.return_value = el
+        page.click.side_effect = [RuntimeError('Timeout 4000ms exceeded.')] * fail_clicks + [None] * 5
+        page.evaluate.return_value = 'div.survey "How was your visit?"'
+        return page, el
+
+    def test_a_clean_click_does_nothing_more(self):
+        from src.eob import capture
+        page, el = self._page(0)
+        capture._click_through(page, 'a:has-text("1")', '1')
+        self.assertEqual(page.click.call_count, 1)
+        el.evaluate.assert_not_called()
+
+    def test_what_is_in_the_way_is_closed_and_the_click_tried_again(self):
+        from src.eob import capture
+        page, el = self._page(1)
+        capture._click_through(page, 'a:has-text("1")', '1')
+        page.evaluate.assert_called_once_with(capture.BLOCKER_JS, 'a:has-text("1")')   # what is over the link, for the log
+        page.keyboard.press.assert_called_with('Escape')
+        self.assertEqual(page.click.call_count, 2)
+
+    def test_last_the_links_own_click(self):
+        from src.eob import capture
+        page, el = self._page(2)
+        capture._click_through(page, 'a:has-text("1")', '1')
+        el.evaluate.assert_called_with('e => e.click()')
+
+    def test_five_failures_in_a_row_stop_the_asking(self):
+        src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src', 'eob', 'capture.py'), encoding='utf-8').read()
+        from src.eob import capture
+        self.assertEqual(capture.REFRESH_GIVE_UP, 5)
+        self.assertIn('if refresh_failed >= REFRESH_GIVE_UP:', src)
+        self.assertIn('refresh_failed = 0', src)
 
 
 if __name__ == '__main__':

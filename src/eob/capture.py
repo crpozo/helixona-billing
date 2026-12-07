@@ -458,7 +458,82 @@ def _open_check_link(page, check):
     if not visible():
         _shot(page, f'{check}_link_missing')
         raise RuntimeError(f'the link for check {check} is not on the results page')
-    page.click(link, timeout=10000)
+    _click_through(page, link, check)
+
+
+# What stands between the pointer and a link, for the log.
+BLOCKER_JS = """(sel) => {
+    const el = document.querySelector(sel.split(', ')[0]) || document.querySelector(sel.split(', ')[1]);
+    if (!el) return 'the link is gone';
+    const r = el.getBoundingClientRect();
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    if (!top) return 'nothing at the link (off screen)';
+    if (top === el || el.contains(top)) return 'nothing — the link itself is on top';
+    const txt = (top.innerText || top.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 80);
+    return top.tagName.toLowerCase() + (top.id ? '#' + top.id : '') + (top.className && top.className.baseVal === undefined ? '.' + String(top.className).split(' ').slice(0, 3).join('.') : '') + ' "' + txt + '"';
+}"""
+OVERLAY_CLOSERS = (
+    '[role="dialog"] button[aria-label*="close" i]', 'mat-dialog-container button[aria-label*="close" i]',
+    '.cdk-overlay-container button[aria-label*="close" i]', 'button[aria-label*="close survey" i]',
+    '[role="dialog"] button:has-text("No thanks")', '[role="dialog"] button:has-text("Not now")',
+    '[role="dialog"] button:has-text("Stay signed in")', '[role="dialog"] button:has-text("Continue session")',
+    '[role="dialog"] button:has-text("Keep me signed in")', '[role="dialog"] button:has-text("Close")',
+    '[role="dialog"] button:has-text("Got it")', '[role="dialog"] button:has-text("OK")',
+)
+_blocked_shots = set()
+
+
+def _dismiss_overlays(page):
+    """Close whatever the portal put over the page: a survey, a notice, the
+    "still there?" question. Escape first, then the usual buttons."""
+    closed = []
+    try:
+        page.keyboard.press('Escape')
+    except Exception:
+        pass
+    for sel in OVERLAY_CLOSERS:
+        try:
+            el = page.query_selector(sel)
+            if el and el.is_visible():
+                el.click(timeout=2000)
+                closed.append(sel)
+        except Exception:
+            continue
+    return closed
+
+
+def _click_through(page, link, check):
+    """Click a check's link even when something lies over it. 2026-12-07:
+    after four checks every click timed out at 10 s with the link on screen —
+    twelve in a row, with 600 more to go. Now: a short try; then say what is
+    in the way, photograph it once, close it and try again; last, the link's
+    own click handler, which needs no pointer."""
+    try:
+        page.click(link, timeout=4000)
+        return
+    except Exception as e:
+        first = str(e)[:80]
+    try:
+        blocker = page.evaluate(BLOCKER_JS, link)
+    except Exception:
+        blocker = 'not read'
+    logger.warning(f"  ⚠️ check {check}: the click did not land ({first}) — over the link: {blocker}")
+    if 'blocked' not in _blocked_shots:
+        _blocked_shots.add('blocked')
+        _shot(page, f'{check}_click_blocked')
+    closed = _dismiss_overlays(page)
+    if closed:
+        logger.info(f"  closed {len(closed)} overlay(s): {closed[:3]}")
+    try:
+        page.click(link, timeout=4000)
+        return
+    except Exception:
+        pass
+    el = page.query_selector(link)
+    if not el:
+        raise RuntimeError(f'the link for check {check} went away')
+    el.evaluate('e => e.click()')
+    logger.info(f"  check {check}: opened through the link's own click")
 
 
 # A check Blue Shield showed as issued is cashed (or voided) later. The walk
@@ -469,6 +544,7 @@ def _open_check_link(page, check):
 # the status alone; a check asked about within REFRESH_AFTER_HOURS is left.
 FINAL_STATUS_RX = re.compile(r'cashed|void|stop', re.I)
 REFRESH_AFTER_HOURS = 20
+REFRESH_GIVE_UP = 5
 
 
 def status_is_final(item):
@@ -731,6 +807,7 @@ def run_eob_capture(page, aws_client, body):
     refreshed, changed = 0, []
     captured_checks, failed_checks = [], []
     stop = False
+    refresh_failed, refresh_off = 0, False   # stop asking after 5 failures in a row
     unread = False  # the search never answered: nothing below was looked at
     while not stop:
         _back_to_results(page)
@@ -784,17 +861,23 @@ def run_eob_capture(page, aws_client, body):
             info = checks[ck]
             if only and ck != only:
                 continue
-            if done.get(ck) and not force and ck in stale:
+            if done.get(ck) and not force and ck in stale and not refresh_off:
                 # On file, not cashed when last read: its status today.
-                stale.discard(ck)
                 try:
                     status = _refresh_status(page, aws_client, ck)
+                    stale.discard(ck)
                     refreshed += 1
+                    refresh_failed = 0
                     if status and FINAL_STATUS_RX.search(status):
                         changed.append(ck)
                         logger.info(f"  🔄 check {ck}: now {status}")
                 except Exception as e:
+                    refresh_failed += 1
                     logger.warning(f"  ⚠️ check {ck}: status not refreshed ({str(e)[:120]}) — the earlier answer stands")
+                    if refresh_failed >= REFRESH_GIVE_UP:
+                        refresh_off = True
+                        logger.error(f"❌ {refresh_failed} status checks failed in a row — not asking the rest this run "
+                                     f"(their earlier status stands). See the screenshot *_click_blocked.png.")
                 skipped += 1
                 continue
             if done.get(ck) and not force:
@@ -851,7 +934,7 @@ def run_eob_capture(page, aws_client, body):
     logger.info(f"═══ Remittance complete: {captured} captured · {skipped} already on file · {failed} failed "
                 f"· {len(seen)} check(s) seen over {pages + 1} page(s)"
                 + (f" · {refreshed} status(es) asked again, {len(changed)} now cashed or voided" if refresh else '')
-                + (f" · {len(stale)} uncashed check(s) no longer listed by the portal" if refresh and stale else '') + " ═══")
+                + (f" · {len(stale)} uncashed check(s) not asked again (not listed, or the asking failed)" if refresh and stale else '') + " ═══")
     return {'ok': True, 'captured': captured, 'skipped': skipped, 'failed': failed,
             'refreshed': refreshed, 'status_changed': changed,
             'checks': len(seen), 'rows': rows_seen,
