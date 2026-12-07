@@ -315,7 +315,8 @@ class AClickThatDoesNotLand(unittest.TestCase):
         from src.eob import capture
         page, el = self._page(1)
         capture._click_through(page, 'a:has-text("1")', '1')
-        page.evaluate.assert_called_once_with(capture.BLOCKER_JS, 'a:has-text("1")')   # what is over the link, for the log
+        page.evaluate.assert_called_once_with(capture.BLOCKER_JS, '1')   # what is over the link, for the log
+        self.assertNotIn('querySelector(sel', capture.BLOCKER_JS)
         page.keyboard.press.assert_called_with('Escape')
         self.assertEqual(page.click.call_count, 2)
 

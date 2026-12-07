@@ -462,15 +462,20 @@ def _open_check_link(page, check):
 
 
 # What stands between the pointer and a link, for the log.
-BLOCKER_JS = """(sel) => {
-    const el = document.querySelector(sel.split(', ')[0]) || document.querySelector(sel.split(', ')[1]);
+BLOCKER_JS = """(check) => {
+    // A plain search by text: the link's selector is Playwright's own
+    // (:has-text) and means nothing to the page (2026-12-07: "not read").
+    const el = Array.from(document.querySelectorAll('a, button')).find(e => (e.innerText || e.textContent || '').includes(check));
     if (!el) return 'the link is gone';
     const r = el.getBoundingClientRect();
-    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    if (!top) return 'nothing at the link (off screen)';
-    if (top === el || el.contains(top)) return 'nothing — the link itself is on top';
-    const txt = (top.innerText || top.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 80);
-    return top.tagName.toLowerCase() + (top.id ? '#' + top.id : '') + (top.className && top.className.baseVal === undefined ? '.' + String(top.className).split(' ').slice(0, 3).join('.') : '') + ' "' + txt + '"';
+    if (!r.width || !r.height) return 'the link has no size (hidden)';
+    const inView = r.top >= 0 && r.bottom <= window.innerHeight;
+    const top = document.elementFromPoint(r.left + r.width / 2, Math.min(Math.max(r.top + r.height / 2, 1), window.innerHeight - 1));
+    if (!top) return 'nothing at the link' + (inView ? '' : ' (off screen)');
+    if (top === el || el.contains(top)) return 'nothing — the link itself is on top' + (inView ? '' : ' (off screen)');
+    const txt = (top.innerText || top.textContent || '').replace(/[ \\t\\n]+/g, ' ').trim().slice(0, 80);
+    const cls = typeof top.className === 'string' ? '.' + top.className.split(' ').slice(0, 3).join('.') : '';
+    return top.tagName.toLowerCase() + (top.id ? '#' + top.id : '') + cls + ' "' + txt + '"';
 }"""
 OVERLAY_CLOSERS = (
     '[role="dialog"] button[aria-label*="close" i]', 'mat-dialog-container button[aria-label*="close" i]',
@@ -514,9 +519,9 @@ def _click_through(page, link, check):
     except Exception as e:
         first = str(e)[:80]
     try:
-        blocker = page.evaluate(BLOCKER_JS, link)
-    except Exception:
-        blocker = 'not read'
+        blocker = page.evaluate(BLOCKER_JS, str(check))
+    except Exception as e:
+        blocker = f'not read ({str(e)[:60]})'
     logger.warning(f"  ⚠️ check {check}: the click did not land ({first}) — over the link: {blocker}")
     if 'blocked' not in _blocked_shots:
         _blocked_shots.add('blocked')
