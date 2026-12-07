@@ -109,6 +109,10 @@ scp -i $KEY_FILE -o StrictHostKeyChecking=no \
 # password off. sudo bash /opt/helixona-agent/vnc_use_pin.sh
 scp -i $KEY_FILE -o StrictHostKeyChecking=no \
     infra/vnc_use_pin.sh ubuntu@$EC2_IP:$REMOTE_DIR/vnc_use_pin.sh
+# The host deploying by itself (docs/auto_deploy.md). One time on the host:
+# sudo bash /opt/helixona-agent/setup_auto_deploy.sh
+scp -i $KEY_FILE -o StrictHostKeyChecking=no \
+    infra/auto_deploy.sh infra/setup_auto_deploy.sh ubuntu@$EC2_IP:$REMOTE_DIR/
 # The unlocked-notes timers: weekday notices and the Monday summary (docs/unlocked_notes.md).
 scp -i $KEY_FILE -o StrictHostKeyChecking=no \
     infra/helixona-unlocked-notes.service infra/helixona-unlocked-notes.timer \
@@ -149,6 +153,8 @@ sudo systemctl enable helixona-agent-priority
 sudo systemctl enable helixona-agent-reminders
 # Posting bot (B10): ROLE=posting bash /opt/helixona-agent/setup_denials_host.sh 106 6087 once (docs/b10_posting.md).
 sudo systemctl enable helixona-agent-posting
+# With the PIN at the screens' door, the old VNC password line has no use.
+if grep -qs vnc_pin_auth /etc/systemd/system/novnc*.service; then sudo sed -i '/^VNC_PASSWORD=/d' /opt/helixona-agent/.env || true; fi
 sudo systemctl restart helixona-agent
 sudo systemctl restart helixona-agent-resub
 sudo systemctl restart helixona-agent-eob

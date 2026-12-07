@@ -1,0 +1,8 @@
+[Unit]
+Description=Helixona — deploy what is on GitHub (tests first, never under a running bot)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/bin/bash /opt/helixona-agent/auto_deploy.sh

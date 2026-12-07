@@ -91,5 +91,32 @@ class Dashboard(unittest.TestCase):
         self.assertIn('with _rs.tracking(_st.bot_role, _body):\n                        process_message(message, aws_client)', src)
 
 
+
+
+class TheHostDeploysByItself(unittest.TestCase):
+    """docs/auto_deploy.md — tests first, never under a running bot."""
+
+    def _sh(self, name):
+        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for p in (os.path.join(here, 'infra', name), os.path.join(here, name)):
+            if os.path.exists(p):
+                return open(p, encoding='utf-8').read()
+        self.skipTest(f'{name} is not on this machine')
+
+    def test_the_order_is_wait_then_test_then_copy(self):
+        sh = self._sh('auto_deploy.sh')
+        wait, tests, copy = sh.index('is waiting: running now'), sh.index('run_tests.py'), sh.index('tar -x -C "$LIVE"')
+        self.assertLess(wait, tests)
+        self.assertLess(tests, copy)
+        self.assertIn('NOT deployed', sh)
+        self.assertIn('.deploy_pause', sh)
+        self.assertIn("'running'", sh)
+
+    def test_the_key_it_asks_for_can_only_read(self):
+        sh = self._sh('setup_auto_deploy.sh')
+        self.assertIn('Allow write access: OFF', sh)
+        self.assertIn('Deploy keys', sh)
+
+
 if __name__ == '__main__':
     unittest.main()
