@@ -113,6 +113,14 @@ class TheHostDeploysByItself(unittest.TestCase):
         self.assertIn('.deploy_pause', sh)
         self.assertIn("'running'", sh)
 
+    def test_the_copy_never_changes_the_folders_own_permissions(self):
+        # 2026-12-07: the first automatic deploy left /opt/helixona-agent 0700
+        # root, and the dashboard could not start.
+        sh = self._sh('auto_deploy.sh')
+        self.assertIn('--no-same-owner --no-same-permissions --no-overwrite-dir', sh)
+        self.assertIn('did not come up', sh)
+        self.assertLess(sh.index('is-active'), sh.index('say "✅ $new is live"'))
+
     def test_the_key_it_asks_for_can_only_read(self):
         sh = self._sh('setup_auto_deploy.sh')
         self.assertIn('Allow write access: OFF', sh)

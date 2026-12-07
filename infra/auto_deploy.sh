@@ -76,7 +76,17 @@ say "tests passed: $(grep -E '^PASS' "$stage/tests.log" | tail -1)"
 
 # 3. Live.
 printf '%s\n%s\n%s\n' "$new" "$BRANCH" "$(date -u '+%Y-%m-%d %H:%M UTC')" > "$stage/DEPLOYED"
-( cd "$stage" && tar -c --exclude=tests.log . ) | tar -x -C "$LIVE" || { say "❌ copy failed"; note "$new" failed "copy failed"; exit 1; }
+# Files only, never the folder's own permissions: the first automatic deploy
+# (2026-12-07) carried the staging folder's 0700 root onto /opt/helixona-agent
+# and the dashboard, which runs as another user, could not enter it.
+mode_before=$(stat -c '%a' "$LIVE")
+( cd "$stage" && tar -c --exclude=tests.log . ) | tar -x -C "$LIVE" --no-same-owner --no-same-permissions --no-overwrite-dir \
+  || { say "❌ copy failed"; note "$new" failed "copy failed"; exit 1; }
+chmod "$mode_before" "$LIVE" 2>/dev/null || true
+case "$(stat -c '%a' "$LIVE")" in *5|*7) ;; *) chmod 755 "$LIVE";; esac
+# The dashboard's user owns the tree, as the deploy from a laptop leaves it.
+OWNER=${OWNER:-$($SYSTEMCTL show -p User --value helixona-dashboard 2>/dev/null || true)}
+[ -n "${OWNER:-}" ] && id "$OWNER" >/dev/null 2>&1 && chown -R "$OWNER": "$LIVE" --no-dereference 2>/dev/null || true
 for f in setup_denials_host.sh vnc_use_pin.sh auto_deploy.sh; do [ -f "$stage/infra/$f" ] && cp "$stage/infra/$f" "$LIVE/$f"; done
 for u in helixona-agent-eob helixona-agent-denials helixona-agent-priority helixona-agent-reminders helixona-agent-posting \
          helixona-unlocked-notes helixona-unlocked-notes-weekly helixona-autodeploy; do
@@ -90,5 +100,17 @@ for s in helixona-agent helixona-agent-resub helixona-agent-eob helixona-agent-d
          helixona-agent-reminders helixona-agent-posting helixona-dashboard; do
   $SYSTEMCTL restart "$s" || say "⚠️ could not restart $s"
 done
+# Said only once it is true: every service must be up after the restart.
+sleep 4
+down=""
+for s in helixona-dashboard helixona-agent helixona-agent-resub helixona-agent-eob helixona-agent-denials helixona-agent-priority \
+         helixona-agent-reminders helixona-agent-posting; do
+  [ "$($SYSTEMCTL is-active "$s" 2>/dev/null)" = active ] || down="$down $s"
+done
+if [ -n "$down" ]; then
+  note "$new" ok "deployed, but not running:$down"
+  say "❌ $new was copied, but these did not come up:$down — see: journalctl -u <name> -n 20"
+  exit 1
+fi
 note "$new" ok "deployed"
 say "✅ $new is live"
