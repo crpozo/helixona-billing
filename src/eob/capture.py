@@ -751,7 +751,87 @@ def _capture_check(page, aws_client, check, href, result_rows, claim_idx, known_
 
 
 # ------------------------------------------------------------------- run
+PORTAL_LOCK = os.environ.get('BLUE_SHIELD_LOCK') or os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'data', 'blue_shield.lock')
+PORTAL_WAIT_SECONDS = 4 * 3600
+
+
+def _take_portal(who, wait_seconds=None, poll=20, sleep=time.sleep):
+    """The one seat at Blue Shield's portal. Three bots sign in there with
+    the same account (Remittance, Reminders, Posting), and two at once is
+    when a check's link stopped taking the click (2026-12-07, twice: both
+    times a second bot was in the portal). Returns the open file that holds
+    the lock, or None when the wait ran out. The lock goes with the process:
+    a bot that dies leaves the seat free."""
+    import fcntl
+    wait_seconds = PORTAL_WAIT_SECONDS if wait_seconds is None else wait_seconds
+    try:
+        os.makedirs(os.path.dirname(PORTAL_LOCK), exist_ok=True)
+        fh = open(PORTAL_LOCK, 'a+')
+    except OSError as e:
+        logger.warning(f"  (portal lock not available: {e} — going in without it)")
+        return False
+    waited, told = 0, False
+    while True:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except OSError:
+            if waited >= wait_seconds:
+                fh.close()
+                return None
+            if not told or waited % 600 == 0:
+                try:
+                    fh.seek(0)
+                    holder = fh.read().strip() or 'another bot'
+                except OSError:
+                    holder = 'another bot'
+                logger.info(f"⏳ Blue Shield is in use by {holder} — waiting for it to finish ({waited // 60} min so far)")
+                told = True
+            sleep(poll)
+            waited += poll
+    try:
+        fh.seek(0)
+        fh.truncate()
+        fh.write(f"{who} since {datetime.utcnow().strftime('%H:%M UTC')}")
+        fh.flush()
+    except OSError:
+        pass
+    return fh
+
+
+def _leave_portal(fh):
+    if not fh:
+        return
+    try:
+        import fcntl
+        fh.seek(0)
+        fh.truncate()
+        fcntl.flock(fh, fcntl.LOCK_UN)
+        fh.close()
+    except OSError:
+        pass
+
+
 def run_eob_capture(page, aws_client, body):
+    try:
+        from src.config import settings as _settings
+        who = _settings.bot_role
+    except Exception:
+        who = 'a bot'
+    seat = _take_portal(who)
+    if seat is None:
+        logger.error("❌ Blue Shield was in use by another bot for hours — this run did not go in. Run it again later.")
+        return {'ok': False, 'reason': 'Blue Shield is in use by another bot — run again later',
+                'captured': 0, 'skipped': 0, 'failed': 0, 'refreshed': 0, 'status_changed': [],
+                'checks': 0, 'rows': 0, 'captured_checks': [], 'failed_checks': []}
+    try:
+        return _run_eob_capture(page, aws_client, body)
+    finally:
+        _leave_portal(seat)
+
+
+def _run_eob_capture(page, aws_client, body):
     since = str(body.get('since') or DEFAULT_SINCE)
     limit = int(body.get('limit_checks') or 0)
     only = str(body.get('check_eft') or '').strip()

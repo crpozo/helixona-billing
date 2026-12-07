@@ -2,6 +2,7 @@
 that was wrong or wasteful and what it does now."""
 import os
 import unittest
+import unittest.mock
 from datetime import datetime
 from unittest import mock
 
@@ -330,6 +331,59 @@ class AClickThatDoesNotLand(unittest.TestCase):
         self.assertEqual(capture.REFRESH_GIVE_UP, 5)
         self.assertIn('if refresh_failed >= REFRESH_GIVE_UP:', src)
         self.assertIn('refresh_failed = 0', src)
+
+
+class OneBotInThePortal(unittest.TestCase):
+    """2026-12-07: twice, a check's link stopped taking the click — both
+    times a second bot was signed in to Blue Shield with the same account."""
+
+    def setUp(self):
+        import tempfile
+        from src.eob import capture
+        self.capture = capture
+        self.old = capture.PORTAL_LOCK
+        capture.PORTAL_LOCK = os.path.join(tempfile.mkdtemp(), 'bs.lock')
+
+    def tearDown(self):
+        self.capture.PORTAL_LOCK = self.old
+
+    def test_the_second_bot_waits_and_goes_in_when_the_first_leaves(self):
+        c = self.capture
+        first = c._take_portal('posting')
+        self.assertTrue(first)
+        self.assertIn('posting since', open(c.PORTAL_LOCK).read())
+        naps = []
+
+        def nap(seconds):
+            naps.append(seconds)
+            if len(naps) == 2:
+                c._leave_portal(first)          # the first bot finishes while the second waits
+        second = c._take_portal('reminders', wait_seconds=600, poll=20, sleep=nap)
+        self.assertTrue(second)
+        self.assertEqual(len(naps), 2)
+        self.assertIn('reminders since', open(c.PORTAL_LOCK).read())
+        c._leave_portal(second)
+
+    def test_a_wait_that_runs_out_does_not_go_in(self):
+        c = self.capture
+        first = c._take_portal('posting')
+        self.assertIsNone(c._take_portal('reminders', wait_seconds=40, poll=20, sleep=lambda s: None))
+        c._leave_portal(first)
+        with unittest.mock.patch.object(c, '_take_portal', return_value=None), \
+                unittest.mock.patch.object(c, '_run_eob_capture') as walk:
+            got = c.run_eob_capture(None, None, {})
+        walk.assert_not_called()
+        self.assertFalse(got['ok'])
+        self.assertIn('in use by another bot', got['reason'])
+
+    def test_the_seat_is_given_back_even_when_the_walk_fails(self):
+        c = self.capture
+        with unittest.mock.patch.object(c, '_run_eob_capture', side_effect=RuntimeError('boom')):
+            with self.assertRaises(RuntimeError):
+                c.run_eob_capture(None, None, {})
+        again = c._take_portal('eob', wait_seconds=0, sleep=lambda s: None)
+        self.assertTrue(again)
+        c._leave_portal(again)
 
 
 if __name__ == '__main__':

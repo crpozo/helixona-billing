@@ -4,7 +4,8 @@ The log scrolls away, so a person could not tell when a run had finished
 (the operator, 2026-12-03). The agent writes one small file per bot when a
 task starts and when it ends; the dashboard, on the same host, reads them.
 No patient data goes in: the task type, a word or two about the mode, the
-times, and how many errors the log took.
+times, how many errors the log took and the last of them (the bot's own
+words, which name checks and steps, not patients).
 """
 import json
 import logging
@@ -59,9 +60,14 @@ class _Errors(logging.Handler):
     def __init__(self):
         super().__init__(level=logging.ERROR)
         self.count = 0
+        self.last = ''
 
     def emit(self, record):
         self.count += 1
+        try:
+            self.last = ' '.join(str(record.getMessage()).split())[:220]
+        except Exception:
+            pass
 
 
 @contextmanager
@@ -84,7 +90,7 @@ def tracking(role, body, directory=None):
         if run['state'] == 'running':
             run['state'] = 'failed'
         run.update(finished_at=_now(), seconds=int(time.time() - t0),
-                   errors=errors.count + (1 if run['state'] == 'failed' else 0))
+                   errors=errors.count + (1 if run['state'] == 'failed' else 0), last_error=errors.last)
         write(role, run, directory)
 
 

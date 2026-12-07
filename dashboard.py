@@ -3847,7 +3847,7 @@ window.scrollToEl = function(sel){
         function runSub(s) {
             if (s.state === 'running') return 'started ' + runClock(s.started_at) + ' · ' + runTook(s.seconds) + ' so far';
             if (s.state === 'stopped') return 'started ' + runClock(s.started_at) + ' · the agent was stopped or restarted';
-            return 'at ' + runClock(s.finished_at) + ' · took ' + runTook(s.seconds);
+            return 'at ' + runClock(s.finished_at) + ' · took ' + runTook(s.seconds) + (s.last_error ? ' · ' + s.last_error : '');
         }
         function markRunSeen(bot) {
             const s = runNow[bot];

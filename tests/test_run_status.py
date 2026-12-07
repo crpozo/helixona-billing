@@ -37,6 +37,7 @@ class Tracking(unittest.TestCase):
             logging.getLogger('run_status_test').warning('not an error')
         end = self._file('reminders')
         self.assertEqual((end['state'], end['errors'], end['detail']), ('done', 1, 'send'))
+        self.assertEqual(end['last_error'], 'portal not read', 'the dashboard says which error, not only how many')
 
     def test_an_exception_is_failed_and_still_raised(self):
         with self.assertRaises(ValueError):
