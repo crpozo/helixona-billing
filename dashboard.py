@@ -365,7 +365,7 @@ DASHBOARD_HTML = """
   function syncThemeBtn() {
       const b = document.getElementById('theme-btn'); if (!b) return;
       const dark = document.documentElement.dataset.theme === 'dark';
-      b.textContent = dark ? '☀️' : '🌙'; b.title = dark ? 'Switch to light mode' : 'Switch to dark mode';
+      b.textContent = dark ? '☀️ Light mode' : '🌙 Dark mode'; b.title = dark ? 'Switch to light mode' : 'Switch to dark mode';
   }
   document.addEventListener('DOMContentLoaded', syncThemeBtn);
 </script>
@@ -373,13 +373,13 @@ DASHBOARD_HTML = """
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;500;600;700&family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 :root{
-  --bg:#ffffff;--bg2:#f8fafc;--panel:#f8fafc;--panel2:#f1f5f9;--card:#ffffff;--card2:#f4f6f9;
-  --bdr:#e2e8f0;--bdr2:#cbd5e1;
-  --accent:#8a6a24;--accent2:#6f551c;--accent-glow:rgba(138,106,36,.14);
+  --bg:#fdfcfa;--bg2:#faf8f4;--panel:#ffffff;--panel2:#f6f3ee;--card:#ffffff;--card2:#f6f3ee;
+  --bdr:#e8e3da;--bdr2:#d6cfc3;
+  --accent:#9a7836;--accent2:#7d6029;--accent-glow:rgba(154,120,54,.14);
   --vio:#6d28d9;--vio2:#7c3aed;--vio3:#5b21b6;--viod:#6d28d9;
   --success:#0f8a5f;--warning:#b45309;--bad:#c81e1e;--info:#1d4ed8;
-  --text-primary:#0f172a;--text-secondary:#475569;--text-muted:#64748b;--text-dim:#94a3b8;
-  --border:#e2e8f0;--thead:#f8fafc;--shadow:0 1px 2px rgba(15,23,42,.06),0 4px 14px rgba(15,23,42,.05);
+  --text-primary:#1d1b18;--text-secondary:#55504a;--text-muted:#7b756d;--text-dim:#a39c92;
+  --border:#e8e3da;--thead:transparent;--shadow:0 1px 2px rgba(15,23,42,.06),0 4px 14px rgba(15,23,42,.05);
   color-scheme:light;
 }
 :root[data-theme="dark"]{
@@ -696,14 +696,126 @@ th.sortable .arr{display:inline-block;width:10px;margin-left:4px;color:var(--acc
 .draft-head span{font-size:11px;color:var(--text-muted)}
 .draft-body{padding:16px 18px;overflow:auto;white-space:pre-wrap;font-size:13px;line-height:1.55;color:var(--text-primary)}
 .theme-btn{font-size:14px;line-height:1;padding:8px 11px}
-/* The logo is white: on the light page the top bar keeps a dark ground, with the dark tokens for everything inside it. */
-:root:not([data-theme="dark"]) .tb{
-  --bg:#07070a;--bg2:#0c0c12;--panel:#0f0f16;--card:#171722;--card2:#1a1a24;--bdr:#2a2a38;--bdr2:#34344a;
-  --accent:#CDB486;--accent2:#b09968;--success:#10b981;--warning:#f59e0b;--bad:#ef4444;--info:#3b82f6;
-  --text-primary:#f1f5f9;--text-secondary:#a8b4c6;--text-muted:#8491a5;--text-dim:#64748b;
-  background:#0c0c12;border-radius:14px;padding:10px 16px;color:var(--text-primary)}
+
 :root:not([data-theme="dark"]) .btn-run,:root:not([data-theme="dark"]) .btn-primary,:root:not([data-theme="dark"]) .hcfa-tab.active{color:#fff}
 .card,.task-card,.hero,.claims-section,.chk-tile{box-shadow:var(--shadow)}
+
+/* ══════ 2026-12 look (the operator's mock-up): a quiet page, serif headings,
+   one row of numbers, the actions at the top, the Run panel in a drawer. ══════ */
+.shell{max-width:1480px;margin:0 auto;padding:10px 34px 60px}
+.tb{margin-bottom:6px;padding:14px 0;border-bottom:0}
+.brand{border-right:1px solid var(--bdr);padding-right:26px;margin-right:22px;gap:0}
+.brand img{height:34px}
+:root:not([data-theme="dark"]) .brand img{filter:invert(1) hue-rotate(180deg);opacity:.82}
+.brand-t{display:none}
+.brand-s{font-family:'Playfair Display',serif;font-size:21px;font-weight:600;letter-spacing:-.2px;text-transform:none;color:var(--text-primary);margin:0 0 0 0}
+.brand > div{display:none}
+.tb-title{font-family:'Playfair Display',serif;font-size:21px;font-weight:600;letter-spacing:-.2px;color:var(--text-primary)}
+.status-badge{background:none;border:0;padding:0 16px 0 0;font-size:13px;color:var(--success);border-right:1px solid var(--bdr);border-radius:0;margin-right:6px}
+.status-dot{width:8px;height:8px;animation:none}
+.tb .novnc-link,.tb-more{font-size:13px;font-weight:500;color:var(--text-primary);padding:9px 16px;border-radius:10px;border:1px solid var(--bdr2);background:var(--card);cursor:pointer}
+.tb-more{border:0;background:none;font-size:20px;line-height:1;padding:6px 10px;letter-spacing:1px}
+.tb-more:hover{background:var(--card2)}
+.tb-wrap{position:relative}
+.tb-menu[hidden],.pop[hidden],.rail-back[hidden]{display:none}
+.tb-menu,.pop{position:absolute;right:0;top:calc(100% + 8px);background:var(--card);border:1px solid var(--bdr2);border-radius:12px;box-shadow:0 14px 40px rgba(30,25,15,.16);padding:6px;z-index:900;min-width:230px;display:flex;flex-direction:column;gap:2px}
+.tb-menu > *{display:flex !important;align-items:center;gap:8px;border:0 !important;background:none !important;border-radius:8px !important;padding:9px 12px !important;font-size:13px !important;font-weight:500;color:var(--text-primary);cursor:pointer;text-align:left;width:100%;height:auto;justify-content:flex-start;box-shadow:none !important}
+.tb-menu > *:hover{background:var(--card2) !important}
+.tb-menu > [hidden]{display:none !important}
+.tb-menu .stop-btn{color:var(--bad);border-top:1px solid var(--bdr) !important;border-radius:0 0 8px 8px !important;margin-top:4px}
+.tb-menu #ts{font-size:11px !important;color:var(--text-muted) !important;cursor:default}
+.ic{width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+
+.subtabs{gap:0;border-bottom:1px solid var(--bdr);margin-bottom:34px;padding:0 6px}
+.subtab{padding:16px 26px 17px;font-size:15px;font-weight:400;color:var(--text-secondary);gap:10px;border-bottom:2px solid transparent;margin-bottom:-1px}
+.subtab:hover{color:var(--text-primary)}
+.subtab.on{font-family:'Playfair Display',serif;font-weight:600;font-size:16px;color:var(--text-primary);border-bottom-color:var(--accent)}
+.subtab.on .ic{color:var(--accent)}
+
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;flex-wrap:wrap;margin:0 6px 30px}
+.page-head h1{font-family:'Playfair Display',serif;font-size:clamp(30px,3.6vw,46px);font-weight:600;letter-spacing:-1px;line-height:1.05;color:var(--text-primary);text-wrap:balance}
+.page-sub{font-size:16px;color:var(--text-secondary);margin-top:8px}
+.page-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.pa{font:500 15px/1 'Inter',sans-serif;padding:14px 20px;border-radius:12px;border:0;background:none;color:var(--text-primary);cursor:pointer}
+.pa:hover{background:var(--card2)}
+.pa.primary{font-family:'Playfair Display',serif;font-weight:600;font-size:16px;background:var(--text-primary);color:var(--bg);padding:15px 24px}
+.pa.primary:hover{opacity:.88;background:var(--text-primary)}
+.pa.line{border:1px solid var(--bdr2)}
+.pa:focus-visible,.pill:focus-visible,.tb-more:focus-visible,.row-more:focus-visible,.btn-view:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.page-head .run-state{margin:12px 0 0;display:inline-block;border-radius:10px;font-size:13px}
+.page-head .run-state small{display:inline;margin-left:8px}
+.page-head .run-state[hidden]{display:none}
+
+.kpis{display:flex;flex-wrap:wrap;gap:0;margin:0 6px 30px;padding-bottom:30px;border-bottom:1px solid var(--bdr)}
+.kpis[hidden]{display:none}
+.kpi{padding:0 46px;border-left:1px solid var(--bdr)}
+.kpi:first-child{padding-left:4px;border-left:0}
+.kpi b{display:block;font-family:'Playfair Display',serif;font-weight:600;font-size:clamp(34px,4vw,52px);line-height:1.05;color:var(--accent);letter-spacing:-1px;font-variant-numeric:lining-nums tabular-nums}
+.kpi span{font-size:15px;color:var(--text-secondary)}
+.kpi.note{margin-left:auto;align-self:center;border-left:1px solid var(--bdr);font-size:16px;font-style:italic;color:var(--text-secondary);padding-right:0}
+.kpi.note em{font-family:'Playfair Display',serif;font-size:20px;color:var(--accent);font-style:italic}
+
+.hero-kpi{background:none;border:0;border-bottom:1px solid var(--bdr);border-radius:0;padding:0 6px 26px;box-shadow:none;margin-bottom:30px}
+.hero-kpi::after{display:none}
+.hero-num{font-size:52px;letter-spacing:-1px;text-shadow:none}
+.hero-progress{height:4px}
+.hero-progress-fill{box-shadow:none;background:var(--accent)}
+.date-filter select,.date-filter input[type=date]{color-scheme:light dark;background:var(--card)}
+body[data-bot="reminders"] #hero-submissions{display:none}
+
+.main{grid-template-columns:minmax(0,1fr) !important;gap:0}
+.claims-section{background:none;border:0;border-radius:0;box-shadow:none;overflow:visible}
+.claims-section .section-title{font-family:'Playfair Display',serif;font-size:28px;font-weight:600;letter-spacing:-.4px;padding:0 6px 18px;border:0;flex-wrap:wrap}
+.claims-section .section-title .btn{font-family:'Inter',sans-serif}
+.claims-table-wrap{max-height:none;overflow-y:visible}
+thead th{font-size:11px;letter-spacing:1.6px;font-weight:600;color:var(--text-primary);padding:14px 20px;border-bottom:1px solid var(--bdr2);position:static}
+tbody td{padding:15px 20px;font-size:15px;color:var(--text-secondary);vertical-align:middle}
+tbody td strong{color:var(--text-primary)}
+tbody tr:hover{background:var(--card2)}
+.cell-sub{font-size:12px;color:var(--text-muted);margin-top:2px}
+.chk-tile{box-shadow:none}
+
+.rem-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 6px 14px}
+.pill{font:400 15px/1 'Inter',sans-serif;padding:11px 20px;border-radius:999px;border:1px solid transparent;background:none;color:var(--text-primary);cursor:pointer}
+.pill:hover{background:var(--card2)}
+.pill.on{background:color-mix(in srgb,var(--accent) 16%,var(--bg));border-color:color-mix(in srgb,var(--accent) 30%,var(--bg))}
+.rem-bar .grow{flex:1}
+.rem-bar .ctl{position:relative}
+.rem-bar .box{display:flex;align-items:center;gap:8px;border:1px solid var(--bdr2);background:var(--card);border-radius:10px;padding:10px 14px;font:400 14px/1 'Inter',sans-serif;color:var(--text-primary);cursor:pointer}
+.rem-bar .box.on{border-color:var(--accent);color:var(--accent)}
+.rem-bar input[type=search]{border:0;background:none;outline:0;font:400 14px/1.2 'Inter',sans-serif;color:var(--text-primary);width:230px;max-width:46vw;padding:0}
+.rem-bar .plain{border:0;background:none;font:500 14px/1 'Inter',sans-serif;color:var(--text-primary);padding:10px 12px;border-radius:8px;cursor:pointer}
+.rem-bar .plain:hover{background:var(--card2)}
+.pop{min-width:340px;max-width:min(640px,92vw);padding:14px;gap:12px}
+.pop.left{right:auto;left:0}
+.pop .chk-tiles{padding:0}
+.pop .date-filter{margin:0}
+.pop a{padding:9px 12px;border-radius:8px;font-size:13px;color:var(--text-primary)}
+.pop a:hover{background:var(--card2)}
+.pop h4{font:600 11px/1 'Inter',sans-serif;letter-spacing:1.4px;text-transform:uppercase;color:var(--text-muted)}
+.st-pill{display:inline-block;font:500 13px/1 'Inter',sans-serif;padding:7px 14px;border-radius:999px;background:color-mix(in srgb,var(--accent) 16%,var(--bg));color:var(--text-primary);white-space:nowrap}
+.st-pill.bad{background:color-mix(in srgb,var(--bad) 13%,var(--bg))}
+.st-pill.ok{background:color-mix(in srgb,var(--success) 14%,var(--bg))}
+.st-pill.quiet{background:var(--card2);color:var(--text-secondary)}
+.btn-view{display:inline-flex;align-items:center;gap:8px;font:500 14px/1 'Inter',sans-serif;padding:9px 18px;border-radius:10px;border:1px solid var(--bdr2);background:var(--card);color:var(--text-primary);cursor:pointer}
+.btn-view:hover{border-color:var(--accent)}
+.row-more{border:0;background:none;font-size:20px;letter-spacing:1px;color:var(--text-primary);padding:4px 10px;border-radius:8px;cursor:pointer}
+.row-more:hover{background:var(--bdr)}
+tr.row-detail[hidden]{display:none}
+tr.row-detail td{background:var(--card2);padding:16px 20px 18px;font-size:13px}
+.detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px 28px}
+.detail-grid h5{font:600 10px/1 'Inter',sans-serif;letter-spacing:1.4px;text-transform:uppercase;color:var(--text-muted);margin-bottom:6px}
+.foot-note{margin:16px 6px 0;font-size:14px;font-style:italic;color:var(--text-muted)}
+
+/* The Run panel and the log: a drawer on the right, opened from "Run & log". */
+.main > .task-panel{position:fixed;top:0;right:0;bottom:0;width:min(420px,94vw);z-index:1050;background:var(--bg);border-left:1px solid var(--bdr2);padding:18px 18px 30px;overflow-y:auto;transform:translateX(102%);transition:transform .22s ease;box-shadow:none;grid-column:auto !important;grid-row:auto !important}
+body.rail-open .main > .task-panel{transform:none;box-shadow:-18px 0 50px rgba(30,25,15,.16)}
+.kpi b,.hero-num,.page-head h1,.pa.primary{font-feature-settings:'lnum' 1,'tnum' 1}
+.rail-back{position:fixed;inset:0;background:rgba(25,20,12,.32);z-index:1040}
+.rail-head{display:flex;align-items:center;justify-content:space-between;font-family:'Playfair Display',serif;font-size:20px;font-weight:600;margin-bottom:4px}
+.task-card,.logs-panel{box-shadow:none}
+@media (prefers-reduced-motion:reduce){.main > .task-panel{transition:none}}
+@media(max-width:900px){.shell{padding:8px 16px 50px}.subtab{padding:14px 14px}.kpi{padding:0 22px}.kpi.note{margin-left:0;border-left:0;padding-left:4px;flex-basis:100%;margin-top:14px}.rem-bar input[type=search]{width:150px}}
 /* run status: a dot on each tab, one line in the Run panel, a small notice */
 .run-dot{width:8px;height:8px;border-radius:50%;flex:none;display:none}
 .run-dot.running{display:inline-block;background:#f59e0b;animation:runpulse 1.4s ease-in-out infinite}
@@ -797,6 +909,7 @@ th.sortable .arr{display:inline-block;width:10px;margin-left:4px;color:var(--acc
             <div class="brand-s">Billing Agent · v1</div>
           </div>
         </div>
+        <span class="tb-title">Billing Agent</span>
         <button id="stopBtn" class="stop-btn" onclick="stopAgent()">⛔ Stop Agent</button>
         <a id="novnc-link" href="http://54.189.175.233:6080/vnc.html" target="_blank" class="novnc-link">🖥️ noVNC</a>
         <button id="live-toggle" class="novnc-link" onclick="toggleLiveScreen()" title="Watch the active bot's browser here">👁️ Live screen</button>
@@ -809,6 +922,10 @@ th.sortable .arr{display:inline-block;width:10px;margin-left:4px;color:var(--acc
         <a href="/audit" class="novnc-link" title="Every submission the bot made, with its documents">🧾 Audit Log</a>
         <a id="usage-pill" class="novnc-link" href="#" hidden onclick="toggleUsage();return false" title="Claude API credits — super admin only">💳 Claude credits · <b id="usage-left" style="color:var(--text-primary)">—</b></a>
         <div class="icbtn" onclick="loadData();loadLogs()" title="Refresh">↻</div>
+        <div class="tb-wrap">
+          <button class="tb-more" id="tb-more" type="button" aria-label="More" aria-haspopup="true" onclick="togglePop('tb-menu', event)">⋯</button>
+          <div class="tb-menu" id="tb-menu" hidden></div>
+        </div>
       </div>
     </div>
 
@@ -822,6 +939,16 @@ th.sortable .arr{display:inline-block;width:10px;margin-left:4px;color:var(--acc
       <div class="subtab" data-bot="reminders" onclick="setActiveBot('reminders')">💌 Reminders · Checks sent to patients</div>
       <div class="subtab" data-bot="posting" onclick="setActiveBot('posting')">💵 Posting · EOB to eCW (B10)</div>
     </div>
+
+    <div class="page-head" id="page-head">
+      <div>
+        <h1 id="page-title">Billing Agent</h1>
+        <div class="page-sub" id="page-sub"></div>
+        <div id="run-state-top" class="run-state" hidden></div>
+      </div>
+      <div class="page-actions" id="page-actions"></div>
+    </div>
+    <div class="kpis" id="rem-kpis" hidden></div>
 
     <!-- HERO KPI: Submission progress (Bot 1 — Submissions) -->
     <div class="hero-kpi" id="hero-submissions">
@@ -905,32 +1032,51 @@ th.sortable .arr{display:inline-block;width:10px;margin-left:4px;color:var(--acc
 
       <!-- REMINDERS — Blue Shield checks mailed to the patient -->
       <div class="claims-section" id="reminders-section" hidden>
-        <div class="section-title">
-          💌 Blue Shield checks sent to patients
-          <span id="reminders-meta" style="font-size:11px;color:var(--text-muted);margin-left:8px;font-weight:500"></span>
-          <a class="btn" href="/api/reminders/review.xlsx" style="margin-left:auto" title="What would be sent and to whom, with each message — for review before sending">⬇ Review list (Excel)</a>
-          <a class="btn" href="/api/reminders.csv">⬇ CSV</a>
-          <button class="btn btn-refresh" onclick="loadReminders()">↻ Refresh</button>
+        <div class="section-title">Checks to review
+          <span id="reminders-meta" style="font:500 12px 'Inter',sans-serif;color:var(--text-muted);margin-left:12px"></span>
         </div>
-        <div id="reminders-run" style="font-size:12px;color:var(--text-muted);margin:8px 14px 0;line-height:1.7"></div>
-        <div class="chk-tiles" id="reminders-tiles"></div>
-        <div class="tbl-tools">
-          <input type="search" id="reminders-search" placeholder="Search patient, check # or claim" oninput="renderReminders()" aria-label="Search the checks">
-          <button class="tbl-chip" type="button" onclick="setReminderDates(7)">Checks of the last 7 days</button>
-          <button class="tbl-chip" type="button" onclick="setReminderDates(30)">Last 30 days</button>
-          <button class="tbl-chip" type="button" onclick="clearDateFilter()">All dates</button>
-          <span class="tbl-count" id="reminders-count"></span>
+        <div id="reminders-run" hidden></div>
+        <div class="rem-bar">
+          <button class="pill" type="button" data-f="to remind" onclick="setRemindersFilter('to remind')">Due now</button>
+          <button class="pill" type="button" data-f="in the mail" onclick="setRemindersFilter('in the mail')">In the mail</button>
+          <button class="pill" type="button" data-f="open" onclick="setRemindersFilter('open')">All</button>
+          <span class="grow"></span>
+          <div class="ctl">
+            <button class="box" id="rem-more" type="button" aria-haspopup="true" onclick="togglePop('rem-pop', event)"><span id="rem-more-label">More filters</span> <span aria-hidden="true">⌄</span></button>
+            <div class="pop" id="rem-pop" hidden>
+              <h4>Dates</h4>
+              <div id="rem-dates"></div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button class="tbl-chip" type="button" onclick="setReminderDates(7)">Checks of the last 7 days</button>
+                <button class="tbl-chip" type="button" onclick="setReminderDates(30)">Last 30 days</button>
+                <button class="tbl-chip" type="button" onclick="clearDateFilter()">All dates</button>
+              </div>
+              <h4>Status</h4>
+              <div class="chk-tiles" id="reminders-tiles"></div>
+            </div>
+          </div>
+          <label class="box" style="cursor:text"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <input type="search" id="reminders-search" placeholder="Search check # or patient…" oninput="renderReminders()" aria-label="Search the checks"></label>
+          <div class="ctl">
+            <button class="plain" type="button" aria-haspopup="true" onclick="togglePop('rem-export', event)">Export</button>
+            <div class="pop" id="rem-export" hidden style="min-width:250px;gap:2px;padding:6px">
+              <a href="/api/reminders/review.xlsx" title="What would be sent and to whom, with each message — for review before sending">⬇ Review list (Excel)</a>
+              <a href="/api/reminders.csv">⬇ CSV</a>
+            </div>
+          </div>
+          <button class="plain" type="button" onclick="loadReminders()" title="Refresh" aria-label="Refresh"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v5h-5"/><path d="M19 13a7 7 0 1 1-1.7-6.6L20 10"/></svg></button>
         </div>
         <div class="claims-table-wrap">
           <table>
             <thead>
               <tr id="reminders-head">
-                <th>Stage</th><th>Check</th><th>Patient · DOS</th><th class="num">Amount</th><th>Blue Shield</th><th>Contact · OhMD</th><th>Reminders</th><th>Draft</th>
+                <th>Check #</th><th>Patient</th><th class="num">Amount</th><th>Status</th><th>Draft</th><th></th>
               </tr>
             </thead>
-            <tbody id="reminders-body"><tr><td colspan="8" class="empty-state">Nothing yet. Use <strong>▶ Run → Test on 1 check</strong> first. The bot finds the Blue Shield checks made out to the patient, looks up the patient's e-mail and writes the reminder as a draft. Nothing is sent until you run <strong>Send the reminders</strong>.</td></tr></tbody>
+            <tbody id="reminders-body"><tr><td colspan="8" class="empty-state">Nothing yet. Use <strong>Test on 1 check</strong> first. The bot finds the Blue Shield checks made out to the patient, reads the patient in eCW and writes the reminder as a draft. Nothing is sent until you run <strong>Send the reminders</strong>.</td></tr></tbody>
           </table>
         </div>
+        <div class="foot-note">Draft only · Nothing is sent <strong>automatically</strong> <span id="reminders-count" style="font-style:normal;margin-left:10px"></span></div>
       </div>
 
       <!-- PRIORITY — open claims by aging, overdue first -->
@@ -1073,6 +1219,7 @@ th.sortable .arr{display:inline-block;width:10px;margin-left:4px;color:var(--acc
 
         <!-- RUN: one card per thing the bot can do, in plain words -->
         <div class="task-card" id="send-task-card">
+          <div class="rail-head"><span>Run &amp; log</span><button class="btn" type="button" onclick="toggleRail(false)">Close</button></div>
           <h3>▶ Run</h3>
           <div id="run-state" class="run-state" hidden></div>
           <div id="actions"></div>
@@ -1165,6 +1312,7 @@ th.sortable .arr{display:inline-block;width:10px;margin-left:4px;color:var(--acc
     <div class="draft-body" id="draft-body"></div>
   </div>
 </div>
+<div class="rail-back" id="rail-back" hidden onclick="toggleRail(false)"></div>
 <div class="toast" id="toast"></div>
 <div class="run-toasts" id="run-toasts" aria-live="polite"></div>
 
@@ -1650,10 +1798,101 @@ window.scrollToEl = function(sel){
         const vncPw = () => VNC_PW ? '&password=' + encodeURIComponent(VNC_PW) : '';
         const BOT_NAMES = {{ bot_names | tojson }};
         renderActions(window.activeBot);
+        document.addEventListener('DOMContentLoaded', () => { try { renderShell(window.activeBot || 'submissions'); } catch (e) { console.warn('shell', e); } });
+
+        // ── The page's frame: line icons on the tabs, a title with the two
+        // safe actions at the top, the rest behind "Run & log".
+        const TAB_ICONS = {
+            submissions: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 8l9 6 9-6"/>',
+            resubmissions: '<path d="M20 5v5h-5"/><path d="M19 13a7 7 0 1 1-1.7-6.6L20 10"/>',
+            eob: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h5"/>',
+            denials: '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>',
+            priority: '<path d="M5 21V4"/><path d="M5 4h13l-2.5 4.5L18 13H5"/>',
+            reminders: '<path d="M18 9a6 6 0 0 0-12 0c0 6-2.5 8-2.5 8h17S18 15 18 9"/><path d="M13.7 20a2 2 0 0 1-3.4 0"/>',
+            posting: '<path d="M12 3l9 4.5-9 4.5-9-4.5z"/><path d="M3 12l9 4.5 9-4.5M3 16.5L12 21l9-4.5"/>',
+        };
+        // [title, subtitle, quiet action (index into ACTIONS), main action]. Only
+        // actions that read are offered here; anything that writes or sends
+        // stays in the Run panel, where it asks first.
+        const PAGES = {
+            submissions: ['New claims', 'Blue Shield · Gather each claim’s documents and send the packet', null, 0],
+            resubmissions: ['Follow-up claims', 'Blue Shield · Claims sent back, documented and resubmitted', null, 0],
+            eob: ['Check reconciliation', 'Blue Shield · Scans, the tracker and eCW compared check by check', 4, 0],
+            denials: ['Denied claims', 'eCW · The payer’s reason and the SOP’s answer', 1, 0],
+            priority: ['Claim priorities', 'eCW · Open claims by age, the overdue first', 0, 2],
+            reminders: ['Patient check reminders', 'Blue Shield · Review and prepare patient reminders', 0, 1],
+            posting: ['Payment posting', 'Blue Shield · From the EOB to the payment in eCW', 1, 0],
+        };
+        const PAGE_LABELS = { 'Find new checks and draft': 'Find checks & draft', 'Dry run: 1 payment in eCW': 'Dry run on 1 payment',
+            'Prioritize without creating claims': 'Prioritize open claims', 'Review denied claims in eCW': 'Review denied claims' };
+        const svgIcon = d => '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">' + d + '</svg>';
+        function renderShell(bot) {
+            document.body.dataset.bot = bot;
+            document.querySelectorAll('#bot-tabs .subtab').forEach(tab => {
+                if (tab.dataset.shell) return;
+                const dot = tab.querySelector('.run-dot');
+                tab.innerHTML = svgIcon(TAB_ICONS[tab.dataset.bot] || '') + '<span>' + (BOT_NAMES[tab.dataset.bot] || tab.dataset.bot) + '</span>';
+                if (dot) tab.appendChild(dot);
+                tab.dataset.shell = '1';
+            });
+            // Section titles lose their emoji; the words carry them.
+            document.querySelectorAll('.claims-section .section-title').forEach(t => {
+                const n = t.firstChild;
+                if (n && n.nodeType === 3 && !t.dataset.clean) { n.textContent = n.textContent.replace(/^[^A-Za-z]+/, ''); t.dataset.clean = '1'; }
+            });
+            const pg = PAGES[bot] || [BOT_NAMES[bot] || bot, '', null, null];
+            const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+            set('page-title', pg[0]); set('page-sub', pg[1]);
+            const acts = ACTIONS[bot] || [], box = document.getElementById('page-actions');
+            const label = a => PAGE_LABELS[a.title] || a.title;
+            if (box) box.innerHTML =
+                (pg[2] != null && acts[pg[2]] ? `<button class="pa" type="button" onclick="runAction('${bot}', ${pg[2]})">${label(acts[pg[2]])}</button>` : '')
+                + `<button class="pa line" type="button" onclick="toggleRail(true)">Run &amp; log</button>`
+                + (pg[3] != null && acts[pg[3]] ? `<button class="pa primary" type="button" onclick="runAction('${bot}', ${pg[3]})">${label(acts[pg[3]])} →</button>` : '');
+            const kp = document.getElementById('rem-kpis'); if (kp && bot !== 'reminders') kp.hidden = true;
+            // The Dates bar lives in the top block; on Reminders it moves into "More filters".
+            const df = document.getElementById('date-filter'), slot = document.getElementById('rem-dates'), home = document.getElementById('hero-submissions');
+            if (df && slot && home) {
+                if (bot === 'reminders') { if (df.parentNode !== slot) slot.appendChild(df); }
+                else if (df.parentNode === slot) home.insertBefore(df, home.querySelector('.hero-progress'));
+            }
+        }
+        function toggleRail(open) {
+            const on = open === undefined ? !document.body.classList.contains('rail-open') : !!open;
+            document.body.classList.toggle('rail-open', on);
+            const back = document.getElementById('rail-back'); if (back) back.hidden = !on;
+        }
+        function togglePop(id, ev) {
+            if (ev) ev.stopPropagation();
+            document.querySelectorAll('.pop, .tb-menu').forEach(p => { if (p.id !== id) p.hidden = true; });
+            const el = document.getElementById(id); if (el) el.hidden = !el.hidden;
+        }
+        document.addEventListener('click', ev => {
+            if (ev.target.closest('.pop, .tb-menu')) return;
+            document.querySelectorAll('.pop, .tb-menu').forEach(p => { p.hidden = true; });
+        });
+        document.addEventListener('keydown', ev => {
+            if (ev.key !== 'Escape') return;
+            document.querySelectorAll('.pop, .tb-menu').forEach(p => { p.hidden = true; });
+            toggleRail(false);
+        });
+        // The top bar keeps the status and the live screen; everything else goes under "⋯".
+        (function () {
+            const menu = document.getElementById('tb-menu');
+            if (!menu) return;
+            const live = document.getElementById('live-toggle');
+            if (live) { live.innerHTML = svgIcon('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>') + ' Live screen'; document.querySelector('.tb-r').insertBefore(live, document.querySelector('.tb-wrap')); }
+            const badge = document.querySelector('.status-badge');
+            if (badge) { badge.title = badge.textContent.trim(); badge.innerHTML = '<div class="status-dot"></div>Agent running'; }
+            const pick = ['#novnc-link', '.tb-r a[href="/architecture"]', '.tb-r a[href="/audit"]', '#usage-pill', '#theme-btn', '.tb-r .icbtn', '#ts', '#stopBtn'];
+            pick.forEach(sel => { const el = document.querySelector(sel); if (el) menu.appendChild(el); });
+            const ic = menu.querySelector('.icbtn'); if (ic) ic.textContent = '↻ Refresh the data';
+        })();
 
         function setActiveBot(bot) {
             if (!(bot in BOT_NOVNC)) bot = 'submissions';
             window.activeBot = bot;
+            renderShell(bot);
             // Each bot runs on its own X display behind its own noVNC port —
             // pointing every tab at 6080 would show the submissions bot's
             // screen while claiming to show another's.
@@ -2427,7 +2666,7 @@ window.scrollToEl = function(sel){
         }
 
         // ---- Reminders (Blue Shield checks mailed to patients) ----
-        window._remindersFilter = window._remindersFilter || 'open';
+        window._remindersFilter = window._remindersFilter || 'to remind';
         const REMINDER_STAGES = {'in the mail': 'var(--text-muted)', 'to remind': 'var(--warning)', 'to verify': 'var(--bad)', 'reminded': 'var(--info)', 'deadline passed': 'var(--bad)', 'received': 'var(--success)', 'cashed': 'var(--success)', 'voided': 'var(--text-muted)'};
         function setRemindersFilter(f) { window._remindersFilter = f; renderReminders(); }
         function showReminderDraft(i) {
@@ -2441,8 +2680,19 @@ window.scrollToEl = function(sel){
         }
         // The Dates bar at the top filters this table too, and the send cards
         // send that same window — what is on screen is what goes out.
-        const REM_COLS = [['stage', 'Stage'], ['check_date', 'Check'], ['patient', 'Patient · DOS'], ['amount', 'Amount', 'num'],
-                          ['bs_status', 'Blue Shield'], ['contact', 'Contact · OhMD'], ['reminders_sent', 'Reminders'], ['', 'Draft']];
+        const REM_COLS = [['check_date', 'Check #'], ['patient', 'Patient'], ['amount', 'Amount', 'num'], ['stage', 'Status'], ['', 'Draft'], ['', '']];
+        function toggleReminderRow(i) { const el = document.getElementById('rem-detail-' + i); if (el) el.hidden = !el.hidden; }
+        // What a person needs to know about the row, in two words.
+        function reminderPill(r) {
+            const open = r.stage === 'to remind' || r.stage === 'in the mail' || r.stage === 'reminded' || r.stage === 'to verify' || r.stage === 'deadline passed';
+            if (r.stage === 'to remind' && !(r.acct_no || r.dob || r.phone || r.email)) return ['Not read', 'quiet'];
+            if (open && r.card_on_file === false && r.stage === 'to remind') return ['No card', 'bad'];
+            if (r.stage === 'to remind') return [r.next_action === 'final' ? 'Final notice' : 'To remind', ''];
+            if (r.stage === 'to verify') return ['Status not confirmed', 'bad'];
+            if (r.stage === 'deadline passed') return ['Deadline passed', 'bad'];
+            if (r.stage === 'received' || r.stage === 'cashed') return [r.stage === 'cashed' ? 'Cashed' : 'Received', 'ok'];
+            return [String(r.stage || '').replace(/^./, c => c.toUpperCase()), 'quiet'];
+        }
         function sortReminders(key) {
             const cur = window._remSort || {};
             window._remSort = { key, dir: cur.key === key ? -cur.dir : 1 };
@@ -2517,6 +2767,27 @@ window.scrollToEl = function(sel){
                     tile('received', st('received'), 'received', 'var(--success)', 'the check is at Helixona'),
                 ].join('') : '';
             }
+            // The mock-up's row of numbers, and the three pills with their counts.
+            const kp = document.getElementById('rem-kpis');
+            if (kp) {
+                const withP = count(open), due = count(r => r.stage === 'to remind'), late = count(r => r.stage === 'deadline passed');
+                kp.hidden = window.activeBot !== 'reminders' || !data.rows.length;
+                kp.innerHTML = `<div class="kpi"><b>${nf(withP)}</b><span>Checks with patients</span></div>`
+                    + `<div class="kpi"><b>${nf(due)}</b><span>Reminders due</span></div>`
+                    + `<div class="kpi"><b>${money(sum(open))}</b><span>Outstanding</span></div>`
+                    + `<div class="kpi note"><em>${withP ? Math.round(due / withP * 100) : 0}%</em> due now · ${nf(late)} past deadline</div>`;
+            }
+            const pillN = { 'to remind': count(r => r.stage === 'to remind'), 'in the mail': count(r => r.stage === 'in the mail'), 'open': count(open) };
+            const pillT = { 'to remind': 'Due now', 'in the mail': 'In the mail', 'open': 'All' };
+            document.querySelectorAll('#reminders-section .pill').forEach(b => {
+                b.textContent = `${pillT[b.dataset.f]} (${nf(pillN[b.dataset.f])})`;
+                b.classList.toggle('on', window._remindersFilter === b.dataset.f);
+            });
+            const moreOn = !(window._remindersFilter in pillT) || !!win;
+            const more = document.getElementById('rem-more');
+            if (more) more.classList.toggle('on', moreOn);
+            const moreL = document.getElementById('rem-more-label');
+            if (moreL) moreL.textContent = !(window._remindersFilter in pillT) ? 'Filter: ' + window._remindersFilter.replace('_', ' ') : win ? 'Filter: dates' : 'More filters';
             const body = document.getElementById('reminders-body');
             if (!body) return;
             const f = window._remindersFilter;
@@ -2534,23 +2805,27 @@ window.scrollToEl = function(sel){
                 ? `<th class="sortable${cls ? ' ' + cls : ''}" onclick="sortReminders('${k}')" title="Sort by this column">${label}<span class="arr">${sort && sort.key === k ? (sort.dir > 0 ? '▲' : '▼') : ''}</span></th>`
                 : `<th>${label}</th>`).join('');
             const cnt = document.getElementById('reminders-count');
-            if (cnt) cnt.textContent = `${nf(rows.length)} shown · ${money(rows.reduce((t, r) => t + amt(r), 0))}` + (win ? ` · ${win.field === 'dos' ? 'service' : 'check'} date ${win.from || '…'} → ${win.to || '…'}` : '');
+            if (cnt) cnt.textContent = `· ${nf(rows.length)} shown · ${money(rows.reduce((t, r) => t + amt(r), 0))}` + (win ? ` · ${win.field === 'dos' ? 'service' : 'check'} date ${win.from || '…'} → ${win.to || '…'}` : '');
             window._remindersShown = rows;
             if (!rows.length) {
                 body.innerHTML = `<tr><td colspan="8" class="empty-state">${data.rows.length ? 'Nothing under this tile.' : 'Nothing yet. Use <strong>▶ Run → Test on 1 check</strong> on the right.'}</td></tr>`;
                 return;
             }
-            body.innerHTML = rows.map((r, i) => `
+            body.innerHTML = rows.map((r, i) => { const [pl, pc] = reminderPill(r); return `
                 <tr>
-                  <td><span class="verdict-pill" style="color:${REMINDER_STAGES[r.stage] || 'var(--text-muted)'};font-weight:700">${esc(r.stage)}</span>${r.next_action === 'final' ? ' <span class="verdict-pill" style="color:var(--bad)">final notice</span>' : ''}</td>
-                  <td><strong>${esc(r.check_full || r.check_number)}</strong><div style="font-size:11px;color:var(--text-muted)">${esc(r.check_date || '')}</div></td>
-                  <td>${esc(r.patient || '—')}<div style="font-size:11px;color:var(--text-muted)">${esc(r.dos || '')}${(r.claim_ids || []).length ? ' · claim ' + esc(r.claim_ids.join(', ')) + (r.claim_match ? ' (by ' + esc(r.claim_match) + ')' : '') : ' · no eCW claim matched'}</div></td>
+                  <td><strong>${esc(r.check_full || r.check_number)}</strong><div class="cell-sub">${esc(r.check_date || '')}</div></td>
+                  <td>${esc(r.patient || '—')}<div class="cell-sub">${esc(r.dos || '')}${(r.claim_ids || []).length ? ' · claim ' + esc(r.claim_ids.join(', ')) : ''}</div></td>
                   <td class="num">${money(r.amount)}</td>
-                  <td>${esc(r.bs_status || '—')}<div style="font-size:11px;color:var(--text-muted)">${r.in_hand ? 'at Helixona: ' + esc(r.in_hand_how) : r.cashed ? 'cashed ' + esc(r.cashed_date || '') : r.reconciled ? 'not received' : 'not reconciled yet'}</div></td>
-                  <td>${r.ohmd_status ? `<span style="color:${r.ohmd_status === 'sent' ? 'var(--success)' : r.ohmd_status === 'typed' ? 'var(--info)' : 'var(--bad)'}" title="${esc(r.ohmd_reason || '')}">OhMD: ${esc(r.ohmd_status)}</span>` : (r.acct_no || r.dob) ? 'acct ' + esc(r.acct_no || '—') : r.email ? esc(r.email) : (open(r) ? '<span style="color:var(--bad)">not read in eCW yet</span>' : '—')}<div style="font-size:11px;color:var(--text-muted)">${esc(r.phone || '')}${r.email_source ? ' · ' + esc(r.email_source) : ''}</div>${r.card_on_file === false ? '<div style="font-size:11px;color:var(--bad)">no card on file</div>' : r.card_on_file === true ? '<div style="font-size:11px;color:var(--text-muted)">card on file</div>' : ''}</td>
-                  <td><strong>${nf(r.reminders_sent)}</strong> sent<div style="font-size:11px;color:var(--text-muted)">${r.last_reminder_at ? 'last ' + esc(r.last_reminder_at) : ''}${r.deadline ? ' · deadline ' + esc(r.deadline) : ''}</div></td>
-                  <td>${r.draft_text && r.next_action ? `<button class="btn" onclick="showReminderDraft(${i})">View draft</button>` : ''}</td>
-                </tr>`).join('');
+                  <td><span class="st-pill ${pc}">${esc(pl)}</span></td>
+                  <td>${r.draft_text && r.next_action ? `<button class="btn-view" type="button" onclick="showReminderDraft(${i})"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>View</button>` : '<span class="cell-sub">—</span>'}</td>
+                  <td class="num"><button class="row-more" type="button" onclick="toggleReminderRow(${i})" aria-label="Details of this check">⋯</button></td>
+                </tr>
+                <tr class="row-detail" id="rem-detail-${i}" hidden><td colspan="6"><div class="detail-grid">
+                  <div><h5>Blue Shield</h5>${esc(r.bs_status || '—')}<div style="font-size:11px;color:var(--text-muted)">${r.in_hand ? 'at Helixona: ' + esc(r.in_hand_how) : r.cashed ? 'cashed ' + esc(r.cashed_date || '') : r.reconciled ? 'not received' : 'not reconciled yet'}</div></div>
+                  <div><h5>Contact · OhMD</h5>${r.ohmd_status ? `<span style="color:${r.ohmd_status === 'sent' ? 'var(--success)' : r.ohmd_status === 'typed' ? 'var(--info)' : 'var(--bad)'}" title="${esc(r.ohmd_reason || '')}">OhMD: ${esc(r.ohmd_status)}</span>` : (r.acct_no || r.dob) ? 'acct ' + esc(r.acct_no || '—') : r.email ? esc(r.email) : (open(r) ? '<span style="color:var(--bad)">not read in eCW yet</span>' : '—')}<div style="font-size:11px;color:var(--text-muted)">${esc(r.phone || '')}${r.email_source ? ' · ' + esc(r.email_source) : ''}</div>${r.card_on_file === false ? '<div style="font-size:11px;color:var(--bad)">no card on file</div>' : r.card_on_file === true ? '<div style="font-size:11px;color:var(--text-muted)">card on file</div>' : ''}</div>
+                  <div><h5>Reminders</h5><strong>${nf(r.reminders_sent)}</strong> sent<div style="font-size:11px;color:var(--text-muted)">${r.last_reminder_at ? 'last ' + esc(r.last_reminder_at) : ''}${r.deadline ? ' · deadline ' + esc(r.deadline) : ''}</div></div>
+                  <div><h5>Stage</h5>${esc(r.stage)}${(r.claim_ids || []).length && r.claim_match ? '<div class="cell-sub">claim matched by ' + esc(r.claim_match) + '</div>' : ''}${(r.claim_ids || []).length ? '' : '<div class="cell-sub">no eCW claim matched</div>'}</div>
+                </div></td></tr>`; }).join('');
         }
         async function loadReminders() {
             try {
@@ -3594,10 +3869,12 @@ window.scrollToEl = function(sel){
             document.title = (unseen ? '(' + unseen + ') ' : '') + BASE_TITLE;
             const el = document.getElementById('run-state'), s = runNow[window.activeBot || 'submissions'];
             if (!el) return;
-            if (!s) { el.hidden = true; return; }
+            if (!s) { el.hidden = true; const t0 = document.getElementById('run-state-top'); if (t0) t0.hidden = true; return; }
             el.hidden = false;
             el.className = 'run-state ' + (s.state === 'running' ? 'running' : runBad(s) ? 'failed' : 'done');
             el.innerHTML = '<strong>' + runEsc(runHeadline(s)) + '</strong><small>' + runEsc(runSub(s)) + '</small>';
+            const top = document.getElementById('run-state-top');
+            if (top) { top.hidden = false; top.className = el.className; top.innerHTML = el.innerHTML; }
         }
         function showRunToast(bot, s) {
             const box = document.getElementById('run-toasts');

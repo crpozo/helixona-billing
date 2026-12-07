@@ -533,15 +533,37 @@ class Wiring(unittest.TestCase):
                       'onclick="sortReminders(', 'id="reminders-search"', 'setReminderDates(7)'):
             self.assertIn(piece, h)
 
+    def test_the_frame_of_the_page(self):
+        # The operator's mock-up, 2026-12-07: title and the safe actions at the
+        # top, a row of numbers, three pills, the Run panel in a drawer.
+        os.environ.setdefault('SQS_QUEUE_URL', 'https://sqs.test/q')
+        import dashboard
+        h = dashboard.DASHBOARD_HTML
+        for piece in ('id="page-title"', 'id="page-actions"', 'id="rem-kpis"', 'id="tb-menu"', 'id="rail-back"',
+                      "reminders: ['Patient check reminders', 'Blue Shield · Review and prepare patient reminders', 0, 1]",
+                      'data-f="to remind" onclick="setRemindersFilter(\'to remind\')">Due now</button>',
+                      'Draft only · Nothing is sent <strong>automatically</strong>', 'function reminderPill(r)',
+                      'href="/api/reminders/review.xlsx"'):
+            self.assertIn(piece, h)
+        # Only reading actions sit at the top; a send is never one click away there.
+        import re
+        pages = dict(re.findall(r"(\w+): \['[^']*', '[^']*', (?:null|\d), (\d)\]", h))
+        acts = re.search(r'ACTIONS\.reminders = \[(.*?)\];', h, re.S).group(1).split("{icon:")[1:]
+        self.assertNotIn('send: true', acts[int(pages['reminders'])])
+        self.assertNotIn('send: true', acts[0])
+        posting = re.search(r'ACTIONS\.posting = \[(.*?)\];', h, re.S).group(1).split("{icon:")[1:]
+        self.assertNotIn('post: true', posting[int(pages['posting'])])
+        self.assertNotIn('post: true', posting[1])
+
     def test_the_page_is_light_with_a_switch_to_dark(self):
         os.environ.setdefault('SQS_QUEUE_URL', 'https://sqs.test/q')
         import dashboard
         h = dashboard.DASHBOARD_HTML
-        self.assertIn('--bg:#ffffff;', h)
+        self.assertIn('--bg:#fdfcfa;', h)
         self.assertIn(':root[data-theme="dark"]{', h)
         self.assertIn('id="theme-btn"', h)
         self.assertIn("localStorage.getItem('hx_theme') === 'dark'", h)
-        self.assertIn(':root:not([data-theme="dark"]) .tb{', h, 'the white logo needs a dark ground')
+        self.assertIn(':root:not([data-theme="dark"]) .brand img{filter:invert(1)', h, 'the logo is white: darkened on the light page')
 
     def test_the_unit_and_the_contact_file(self):
         unit = os.path.join(REPO, 'infra', 'helixona-agent-reminders.service')
