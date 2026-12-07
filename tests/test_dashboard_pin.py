@@ -108,8 +108,15 @@ class VncPassword(unittest.TestCase):
             dashboard.VNC_PASSWORD = old
 
     def test_without_it_the_links_are_as_before(self):
+        # The host has VNC_PASSWORD in its .env (2026-12-07: this test read
+        # it there, failed, and held the deploy) — so it is set aside here.
         import dashboard
-        r = dashboard.app.test_client().get('/', environ_base={'REMOTE_ADDR': '127.0.0.1'})
+        old = dashboard.VNC_PASSWORD
+        dashboard.VNC_PASSWORD = ''
+        try:
+            r = dashboard.app.test_client().get('/', environ_base={'REMOTE_ADDR': '127.0.0.1'})
+        finally:
+            dashboard.VNC_PASSWORD = old
         self.assertIn(b'const VNC_PW = ""', r.data)
 
 
