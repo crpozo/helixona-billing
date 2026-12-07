@@ -51,8 +51,11 @@ class TheDoor(unittest.TestCase):
         self.assertEqual(other.post('/pin', data={'pin': dashboard.DASHBOARD_PIN}, environ_base={'REMOTE_ADDR': '198.51.100.9'}).status_code, 302)
 
     def test_the_hosts_own_timers_still_reach_the_api(self):
-        with mock.patch.object(dashboard, 'sqs') as sqs:
+        # subprocess too: on the host this test really ran
+        # `sudo systemctl start helixona-agent` (seen in the journal, 2026-12-07).
+        with mock.patch.object(dashboard, 'sqs') as sqs, mock.patch.object(dashboard.subprocess, 'run') as run:
             r = self.c.post('/api/send-task', json={'task_type': 'unlocked_notes', 'bot': 'submissions'})
+        run.assert_called_once()
         self.assertNotEqual(r.status_code, 401)
 
     def test_a_cookie_from_another_pin_or_an_old_one_is_refused(self):
