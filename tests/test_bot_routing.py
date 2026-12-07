@@ -7,6 +7,7 @@ submissions queue, so the resubmissions bot silently competed with the
 submissions bot for the same messages while its own queue was never read.
 These tests exist so that cannot come back.
 """
+import os
 import unittest
 
 from src.aws.clients import QUEUE_BY_ROLE, ROLE_ENV_VAR
@@ -192,6 +193,20 @@ class EcwStatusCanBeRechecked(unittest.TestCase):
         i = src.index('Claim Status BEFORE')
         j = src.index('# STEP 3')
         self.assertIn('return target_label', src[i:j])
+
+
+class StoppingOneBot(unittest.TestCase):
+    def test_only_that_bots_browser_is_closed(self):
+        import re
+        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        src = open(os.path.join(here, 'dashboard.py'), encoding='utf-8').read()
+        self.assertNotIn("'chromium.*helixona'", src)
+        self.assertNotIn("'chrome.*user-data-dir.*browser-profile'", src)
+        self.assertIn("'user-data-dir=' + profile_dir_for(bot) + '( |$)'", src)
+        # Intake's profile name is the start of every other one: the pattern must end at the name.
+        pat = 'user-data-dir=/opt/helixona-agent/browser-profile( |$)'
+        self.assertTrue(re.search(pat, 'chrome --user-data-dir=/opt/helixona-agent/browser-profile --x'))
+        self.assertFalse(re.search(pat, 'chrome --user-data-dir=/opt/helixona-agent/browser-profile-posting --x'))
 
 
 if __name__ == '__main__':

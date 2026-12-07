@@ -3633,7 +3633,8 @@ window.scrollToEl = function(sel){
 
         // Stop Agent
         async function stopAgent() {
-            if (!confirm('⛔ Stop the agent? This will kill any running browser, purge the SQS queue, and stop the service.')) return;
+            const who = (typeof BOT_NAMES !== 'undefined' && BOT_NAMES[window.activeBot]) || 'this bot';
+            if (!confirm('⛔ Stop ' + who + '? Its browser is closed, the tasks waiting for it are dropped and the bot is stopped. The other bots keep working. It starts again when you run something on its tab.')) return;
             const btn = document.getElementById('stopBtn');
             btn.disabled = true;
             btn.classList.add('stopping');
@@ -4974,17 +4975,18 @@ def api_edit_prog_note_date(claim_id):
 def api_stop_agent():
     """Emergency stop — kills browser processes and stops the agent."""
     try:
-        # Kill any running chrome/chromium browsers spawned by the agent
-        subprocess.run(
-            ['pkill', '-f', 'chromium.*helixona'],
-            capture_output=True, timeout=5
-        )
-        subprocess.run(
-            ['pkill', '-f', 'chrome.*user-data-dir.*browser-profile'],
-            capture_output=True, timeout=5
-        )
         bot = _bot_from_request()
         routing = BOT_ROUTING[bot]
+        # Only THIS bot's browser. The pattern used to match every bot's
+        # profile, so stopping one bot closed the browser of all seven in
+        # the middle of whatever they were doing (found 2026-12-07). Each
+        # bot has its own profile directory; the name must end there, or
+        # "browser-profile" (Intake) would match all the others.
+        from src.ecw.browser import profile_dir_for
+        subprocess.run(
+            ['pkill', '-f', 'user-data-dir=' + profile_dir_for(bot) + '( |$)'],
+            capture_output=True, timeout=5
+        )
         # Purge the bot's SQS queue to prevent re-processing the same task
         if routing['queue_url']:
             try:
