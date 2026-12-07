@@ -448,17 +448,36 @@ def _open_check_link(page, check):
         except Exception:
             return False
 
+    def page_through():
+        for _ in range(80):
+            if visible():
+                return True
+            if not _show_more(page):
+                break
+        return visible()
+
     if not visible():
         _back_to_results(page)
-    for _ in range(80):
-        if visible():
-            break
-        if not _show_more(page):
-            break
-    if not visible():
+    if not page_through():
+        # 2026-12-07: on results page 19, after a dozen checks, the link of
+        # the next one was not there and there was no "Show more" either —
+        # five in a row, and the asking stopped. What the page held is said
+        # here, and the search is run again once before giving the check up.
+        try:
+            where = f"{_row_count(page)} row(s) on screen · {page.url.split('?')[0][-60:]}"
+        except Exception:
+            where = 'page not read'
+        logger.warning(f"  ⚠️ check {check}: its link is not on the page ({where})")
         _shot(page, f'{check}_link_missing')
-        raise RuntimeError(f'the link for check {check} is not on the results page')
+        if not (_recover_results and _recover_results() and page_through()):
+            raise RuntimeError(f'the link for check {check} is not on the results page')
+        logger.info(f"  ✅ check {check}: found after searching again")
     _click_through(page, link, check)
+
+
+# Set by the walk for its own page: runs the search again when the results
+# list is lost (the portal dropped it, or signed the session out).
+_recover_results = None
 
 
 # What stands between the pointer and a link, for the log.
@@ -550,6 +569,7 @@ def _click_through(page, link, check):
 FINAL_STATUS_RX = re.compile(r'cashed|void|stop', re.I)
 REFRESH_AFTER_HOURS = 20
 REFRESH_GIVE_UP = 5
+RECOVER_MAX = 4      # times a run searches again after losing the results list
 
 
 def status_is_final(item):
@@ -830,9 +850,11 @@ def run_eob_capture(page, aws_client, body):
         return {'ok': False, 'reason': 'Blue Shield is in use by another bot — run again later',
                 'captured': 0, 'skipped': 0, 'failed': 0, 'refreshed': 0, 'status_changed': [],
                 'checks': 0, 'rows': 0, 'captured_checks': [], 'failed_checks': []}
+    global _recover_results
     try:
         return _run_eob_capture(page, aws_client, body)
     finally:
+        _recover_results = None
         _leave_portal(seat)
 
 
@@ -856,6 +878,27 @@ def _run_eob_capture(page, aws_client, body):
     time.sleep(0.5)
 
     _apply_filters(page, since, include_zero=bool(body.get('include_zero')))
+
+    global _recover_results
+    recoveries = [0]
+
+    def search_again():
+        if recoveries[0] >= RECOVER_MAX:
+            return False
+        recoveries[0] += 1
+        logger.info(f"  ↻ the results list was lost — signing in if needed and searching again ({recoveries[0]} of {RECOVER_MAX})")
+        try:
+            if not login_to_provider_portal(page, aws_client):
+                return False
+            page.goto(CLAIM_STATUS_URL, wait_until='domcontentloaded', timeout=60000)
+            _wait_for(page, lambda: page.query_selector('mat-select, [role="combobox"]') is not None, timeout=20)
+            time.sleep(0.5)
+            _apply_filters(page, since, include_zero=bool(body.get('include_zero')))
+            return _row_count(page) > 0
+        except Exception as e:
+            logger.warning(f"  ⚠️ searching again failed: {str(e)[:120]}")
+            return False
+    _recover_results = search_again
     # Checks on file whose EOB report is wanted (deposited per the tracker,
     # the file not saved): re-opened for the report even though captured.
     from src.checks.reconcile import norm_check as _norm

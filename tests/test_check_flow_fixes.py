@@ -334,6 +334,49 @@ class AClickThatDoesNotLand(unittest.TestCase):
         self.assertIn('refresh_failed = 0', src)
 
 
+class TheResultsListWasLost(unittest.TestCase):
+    """2026-12-07, Reminders, results page 19: the link of the next check was
+    not on the page and there was no "Show more" — five in a row."""
+
+    def _page(self, appears_after_search):
+        page, el = unittest.mock.Mock(), unittest.mock.Mock()
+        el.is_visible.return_value = True
+        state = {'found': False}
+        page.query_selector.side_effect = lambda sel: el if state['found'] and '31326223' in sel else None
+        page.inner_text.return_value = ''
+        page.url = 'https://www.blueshieldca.com/providerwebapp/claims/claimStatus'
+        page.evaluate.return_value = 0
+
+        def search():
+            state['found'] = appears_after_search
+            return True
+        return page, search
+
+    def test_the_search_is_run_again_and_the_check_found(self):
+        from src.eob import capture
+        page, search = self._page(True)
+        with unittest.mock.patch.object(capture, '_show_more', return_value=False), \
+                unittest.mock.patch.object(capture, '_recover_results', search), \
+                unittest.mock.patch.object(capture, '_click_through') as click, \
+                unittest.mock.patch.object(capture, '_shot'):
+            capture._open_check_link(page, '31326223')
+        click.assert_called_once()
+
+    def test_still_missing_after_that_the_check_is_given_up(self):
+        from src.eob import capture
+        page, search = self._page(False)
+        with unittest.mock.patch.object(capture, '_show_more', return_value=False), \
+                unittest.mock.patch.object(capture, '_recover_results', search), \
+                unittest.mock.patch.object(capture, '_shot'):
+            with self.assertRaises(RuntimeError):
+                capture._open_check_link(page, '31326223')
+
+    def test_a_run_searches_again_a_few_times_only(self):
+        from src.eob import capture
+        self.assertEqual(capture.RECOVER_MAX, 4)
+        self.assertIsNone(capture._recover_results, 'no hook is left behind between runs')
+
+
 class OneBotInThePortal(unittest.TestCase):
     """2026-12-07: twice, a check's link stopped taking the click — both
     times a second bot was signed in to Blue Shield with the same account."""
