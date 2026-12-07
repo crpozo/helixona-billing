@@ -133,5 +133,47 @@ class Architecture(unittest.TestCase):
         self.assertNotEqual(c.get('/architecture', environ_base={'REMOTE_ADDR': '203.0.113.9'}).status_code, 200)
 
 
+class ScreensBehindThePin(unittest.TestCase):
+    """The operator, 2026-12-07: "we already have the PIN, remove the VNC
+    password". The screens ask the dashboard whether the visitor's PIN is good."""
+
+    def test_the_dashboard_answers_for_the_cookie_not_for_the_caller(self):
+        import dashboard
+        c = dashboard.app.test_client()
+        here = {'REMOTE_ADDR': '127.0.0.1'}
+        self.assertEqual(c.get('/api/pin-valid', environ_base=here).status_code, 401, 'this host is not exempt here')
+        c.post('/pin', data={'pin': dashboard.DASHBOARD_PIN}, environ_base={'REMOTE_ADDR': '203.0.113.50'})
+        self.assertEqual(c.get('/api/pin-valid', environ_base=here).status_code, 204)
+
+    def test_the_plugin_lets_in_a_good_cookie_only(self):
+        import vnc_pin_auth as v
+        self.assertEqual(v.pin_cookie('a=1; hx_pin=abc.def; b=2'), 'abc.def')
+        self.assertEqual(v.pin_cookie('a=1'), '')
+        p = v.PinCookie('http://127.0.0.1:5050/api/pin-valid')
+        asked = []
+        p._ask = lambda cookie: (asked.append(cookie), cookie == 'good')[1]
+        with self.assertRaises(v.AuthenticationError):
+            p.authenticate({})                                  # no cookie
+        with self.assertRaises(v.AuthenticationError):
+            p.authenticate({'Cookie': 'hx_pin=forged'})
+        p.authenticate({'Cookie': 'x=1; hx_pin=good'})
+        p.authenticate({'Cookie': 'hx_pin=good'})               # remembered for a minute
+        self.assertEqual(asked, ['forged', 'good'])
+
+    def test_a_dashboard_that_does_not_answer_lets_nobody_in(self):
+        import vnc_pin_auth as v
+        p = v.PinCookie('http://127.0.0.1:9/nothing-listens-here')
+        with self.assertRaises(v.AuthenticationError):
+            p.authenticate({'Cookie': 'hx_pin=anything'})
+
+    def test_the_host_script_proves_the_door_before_it_removes_the_password(self):
+        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        sh = open(os.path.join(here, 'infra', 'vnc_use_pin.sh'), encoding='utf-8').read()
+        self.assertLess(sh.index('a visitor without the PIN is refused'), sh.index('The VNC password comes off'))
+        self.assertIn("The VNC password stays", sh)
+        self.assertIn("does not listen on localhost only", sh)
+        self.assertIn('infra/vnc_use_pin.sh', open(os.path.join(here, 'deploy_code.sh'), encoding='utf-8').read())
+
+
 if __name__ == '__main__':
     unittest.main()

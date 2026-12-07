@@ -101,9 +101,10 @@ def is_admin():
 # minutes — four digits are ten thousand guesses. The host's own calls
 # (the systemd timers posting to 127.0.0.1) pass without it.
 DASHBOARD_PIN = os.environ.get('DASHBOARD_PIN', '2201').strip()
-# The bots' screens (noVNC) are on their own ports, which the PIN does not
-# guard, so their password stays. With VNC_PASSWORD in .env a person past the
-# PIN is connected without typing it (the operator, 2026-12-01).
+# The bots' screens (noVNC) are on their own ports. Since 2026-12-07 the PIN
+# guards them too (vnc_pin_auth.py, installed by infra/vnc_use_pin.sh) and
+# the VNC password is gone. Until that script has run on a host, VNC_PASSWORD
+# in .env still connects a person past the PIN without typing it.
 VNC_PASSWORD = os.environ.get('VNC_PASSWORD', '').strip()
 PIN_COOKIE = 'hx_pin'
 PIN_HOURS = 12
@@ -128,6 +129,16 @@ def pin_ok():
     except (BadSignature, TypeError, ValueError):
         return False
     return 0 <= _t.time() - issued < PIN_HOURS * 3600
+
+
+@app.route('/api/pin-valid')
+def api_pin_valid():
+    """204 when the caller's PIN cookie is good, 401 when not — whoever asks.
+    The bots' screens ask it (vnc_pin_auth.py, from this host, passing the
+    visitor's cookie on), so the host's own exemption does not apply here."""
+    if not DASHBOARD_PIN or pin_ok():
+        return '', 204
+    return jsonify({'error': 'PIN required', 'pin_required': True}), 401
 
 
 def _from_this_host():

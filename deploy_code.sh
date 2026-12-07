@@ -90,6 +90,10 @@ scp -i $KEY_FILE -o StrictHostKeyChecking=no \
 # host: sudo bash /opt/helixona-agent/setup_denials_host.sh
 scp -i $KEY_FILE -o StrictHostKeyChecking=no \
     infra/setup_denials_host.sh ubuntu@$EC2_IP:$REMOTE_DIR/setup_denials_host.sh
+# One time on the host: the PIN at the door of the bots' screens, the VNC
+# password off. sudo bash /opt/helixona-agent/vnc_use_pin.sh
+scp -i $KEY_FILE -o StrictHostKeyChecking=no \
+    infra/vnc_use_pin.sh ubuntu@$EC2_IP:$REMOTE_DIR/vnc_use_pin.sh
 # The unlocked-notes timers: weekday notices and the Monday summary (docs/unlocked_notes.md).
 scp -i $KEY_FILE -o StrictHostKeyChecking=no \
     infra/helixona-unlocked-notes.service infra/helixona-unlocked-notes.timer \
