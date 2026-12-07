@@ -36,9 +36,9 @@ class _Table:
 
 class DeletingNamedClaims(unittest.TestCase):
     ROWS = [
-        {'claim_id': '2193', 'patient_name': 'Spillar, Cynthia', 'service_date': '01/02/2026',
+        {'claim_id': '2193', 'patient_name': 'Doe, Jane', 'service_date': '01/02/2026',
          'charges': '1.14', 'hcfa_s3_path': 's3://b/h.pdf', 'state': Decimal('2')},
-        {'claim_id': '2535', 'patient_name': 'De Boer, Gloria', 'service_date': '12/03/2025',
+        {'claim_id': '2535', 'patient_name': 'Roe, Mary', 'service_date': '12/03/2025',
          'symplisend_submitted': True},
     ]
 
