@@ -966,6 +966,7 @@ body.rail-open .main > .task-panel{transform:none;box-shadow:-18px 0 50px rgba(3
         <div class="status-badge"><div class="status-dot"></div>Agent Running · 54.189.175.233</div>
         <span style="font-size:10px;color:var(--text-muted)" id="ts">—</span>
         <button id="theme-btn" class="novnc-link theme-btn" type="button" onclick="toggleTheme()" title="Switch to dark mode" aria-label="Switch between light and dark mode">🌙</button>
+        {% if not viewer %}<a id="view-link" href="/view" target="_blank" class="novnc-link" title="The same pages with nothing to press: what the team sees">👁️ View-only page</a>{% endif %}
         <a href="/architecture" target="_blank" class="novnc-link" title="3D map of the bots and the systems each one touches">🗺️ Architecture</a>
         <a href="/audit" class="novnc-link" title="Every submission the bot made, with its documents">🧾 Audit Log</a>
         <a id="usage-pill" class="novnc-link" href="#" hidden onclick="toggleUsage();return false" title="Claude API credits — super admin only">💳 Claude credits · <b id="usage-left" style="color:var(--text-primary)">—</b></a>
@@ -1850,7 +1851,16 @@ window.scrollToEl = function(sel){
         const vncPw = () => VNC_PW ? '&password=' + encodeURIComponent(VNC_PW) : '';
         const BOT_NAMES = {{ bot_names | tojson }};
         renderActions(window.activeBot);
-        document.addEventListener('DOMContentLoaded', () => { try { renderShell(window.activeBot || 'submissions'); } catch (e) { console.warn('shell', e); } });
+        document.addEventListener('DOMContentLoaded', () => {
+            try {
+                const want = (location.hash || '').slice(1);
+                if (want && want in BOT_NOVNC && want !== window.activeBot) setActiveBot(want); else renderShell(window.activeBot || 'submissions');
+            } catch (e) { console.warn('shell', e); }
+        });
+        // In the read-only page the address follows the tab, so a page can be sent as a link.
+        document.getElementById('bot-tabs').addEventListener('click', ev => {
+            const tab = ev.target.closest('.subtab'); if (tab && VIEWER) { try { history.replaceState(null, '', '#' + tab.dataset.bot); } catch (e) {} }
+        });
 
         // ── The page's frame: line icons on the tabs, a title with the two
         // safe actions at the top, the rest behind "Run & log".
@@ -1899,6 +1909,7 @@ window.scrollToEl = function(sel){
             const label = a => PAGE_LABELS[a.title] || a.title;
             if (box) box.innerHTML = VIEWER ? '' :
                 (pg[2] != null && acts[pg[2]] ? `<button class="pa" type="button" onclick="runAction('${bot}', ${pg[2]})">${label(acts[pg[2]])}</button>` : '')
+                + `<a class="pa" href="/view#${bot}" target="_blank" title="The read-only page for the team">View-only page</a>`
                 + `<button class="pa line" type="button" onclick="toggleRail(true)">Run &amp; log</button>`
                 + (pg[3] != null && acts[pg[3]] ? `<button class="pa primary" type="button" onclick="runAction('${bot}', ${pg[3]})">${label(acts[pg[3]])} →</button>` : '');
             const kp = document.getElementById('rem-kpis'); if (kp && bot !== 'reminders') kp.hidden = true;
@@ -1936,7 +1947,7 @@ window.scrollToEl = function(sel){
             if (live) { live.innerHTML = svgIcon('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>') + ' Live screen'; document.querySelector('.tb-r').insertBefore(live, document.querySelector('.tb-wrap')); }
             const badge = document.querySelector('.status-badge');
             if (badge) { badge.title = badge.textContent.trim(); badge.innerHTML = '<div class="status-dot"></div>Agent running'; }
-            const pick = ['#novnc-link', '.tb-r a[href="/architecture"]', '.tb-r a[href="/audit"]', '#usage-pill', '#theme-btn', '.tb-r .icbtn', '#ts', '#stopBtn'];
+            const pick = ['#view-link', '#novnc-link', '.tb-r a[href="/architecture"]', '.tb-r a[href="/audit"]', '#usage-pill', '#theme-btn', '.tb-r .icbtn', '#ts', '#stopBtn'];
             pick.forEach(sel => { const el = document.querySelector(sel); if (el) menu.appendChild(el); });
             const ic = menu.querySelector('.icbtn'); if (ic) ic.textContent = '↻ Refresh the data';
         })();

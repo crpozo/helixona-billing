@@ -377,6 +377,32 @@ class TheResultsListWasLost(unittest.TestCase):
         self.assertIsNone(capture._recover_results, 'no hook is left behind between runs')
 
 
+class AMonthAtATime(unittest.TestCase):
+    """The portal failed to answer one search over seventeen months
+    (2026-11-30, 2026-12-08) and put a check on results page 19."""
+
+    def test_the_months_newest_first(self):
+        from src.eob.capture import date_windows
+        w = date_windows('07/01/2025', '12/08/2026')
+        self.assertEqual(len(w), 18)
+        self.assertEqual(w[0], ('12/01/2026', '12/08/2026'))
+        self.assertEqual(w[1], ('11/01/2026', '11/30/2026'))
+        self.assertEqual(w[-1], ('07/01/2025', '07/31/2025'))
+        # No day is left out and none is asked twice.
+        from datetime import datetime, timedelta
+        d = lambda x: datetime.strptime(x, '%m/%d/%Y').date()
+        for (a, b), (c, e) in zip(w[1:], w):
+            self.assertEqual(d(b) + timedelta(days=1), d(c))
+        self.assertEqual(date_windows('07/15/2025', '08/03/2025'), [('08/01/2025', '08/03/2025'), ('07/15/2025', '07/31/2025')])
+        self.assertEqual(date_windows('07/01/2025', '12/08/2026', 0), [('07/01/2025', '12/08/2026')], 'window_days 0: one search, as before')
+
+    def test_a_month_that_does_not_answer_does_not_stop_the_others(self):
+        src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src', 'eob', 'capture.py'), encoding='utf-8').read()
+        self.assertIn("unread = bool(unread_windows) and not read_windows", src)
+        self.assertIn("the next run asks them again", src)
+        self.assertIn("_apply_filters(page, w[0], include_zero=bool(body.get('include_zero')), until=w[1])", src)
+
+
 class OneBotInThePortal(unittest.TestCase):
     """2026-12-07: twice, a check's link stopped taking the click — both
     times a second bot was signed in to Blue Shield with the same account."""

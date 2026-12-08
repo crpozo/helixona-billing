@@ -26,7 +26,7 @@ import json
 import os
 import re
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from src.aws.clients import scan_all
 from src.blueshield.session import login_to_provider_portal, CLAIM_STATUS_URL
@@ -172,7 +172,31 @@ def _type_into(page, handle, value):
     time.sleep(0.4)
 
 
-def _apply_filters(page, since, include_zero=False):
+WINDOW_DAYS = 31     # the portal is asked a month at a time; 0 asks for everything at once
+
+
+def date_windows(since, until, days=WINDOW_DAYS):
+    """[(from, to)] as MM/DD/YYYY, newest first: calendar months from `since`
+    to `until`. One search over seventeen months was what the portal twice
+    failed to answer (2026-11-30, 2026-12-08) and what put a check on results
+    page 19; a month answers fast and has a page or two."""
+    try:
+        a = datetime.strptime(str(since), '%m/%d/%Y').date()
+        b = datetime.strptime(str(until), '%m/%d/%Y').date()
+    except ValueError:
+        return [(str(since), str(until))]
+    if not days or days <= 0 or a >= b:
+        return [(a.strftime('%m/%d/%Y'), b.strftime('%m/%d/%Y'))]
+    out, start = [], a
+    while start <= b:
+        nxt = (start.replace(day=1) + timedelta(days=32)).replace(day=1)      # first day of the next month
+        end = min(nxt - timedelta(days=1), b)
+        out.append((start.strftime('%m/%d/%Y'), end.strftime('%m/%d/%Y')))
+        start = nxt
+    return out[::-1]
+
+
+def _apply_filters(page, since, include_zero=False, until=None):
     """Finalized · Claim amount paid ≥ $0.01 · status/payment date from `since`.
     `include_zero` leaves the amount filter off, so the $0 EOBs (deductible,
     denial) are listed too — the B10 flow posts those as well."""
@@ -215,8 +239,8 @@ def _apply_filters(page, since, include_zero=False):
         which = 'none'
     if si is not None:
         _type_into(page, si, since)
-        _type_into(page, ei, _today())
-        logger.info(f"  ✅ {which}: {since} → {_today()}")
+        _type_into(page, ei, until or _today())
+        logger.info(f"  ✅ {which}: {since} → {until or _today()}")
     else:
         logger.warning("  ⚠️ no date inputs found; the portal's default range applies")
 
@@ -877,7 +901,17 @@ def _run_eob_capture(page, aws_client, body):
     _wait_for(page, lambda: page.query_selector('mat-select, [role="combobox"]') is not None, timeout=20)
     time.sleep(0.5)
 
-    _apply_filters(page, since, include_zero=bool(body.get('include_zero')))
+    windows = date_windows(since, _today(), int(body.get('window_days', WINDOW_DAYS)))
+    window = {'now': windows[0]}
+    _apply_filters(page, windows[0][0], include_zero=bool(body.get('include_zero')), until=windows[0][1])
+
+    def open_window(w):
+        """The search form again, for another month."""
+        window['now'] = w
+        page.goto(CLAIM_STATUS_URL, wait_until='domcontentloaded', timeout=60000)
+        _wait_for(page, lambda: page.query_selector('mat-select, [role="combobox"]') is not None, timeout=20)
+        time.sleep(0.5)
+        _apply_filters(page, w[0], include_zero=bool(body.get('include_zero')), until=w[1])
 
     global _recover_results
     recoveries = [0]
@@ -890,10 +924,7 @@ def _run_eob_capture(page, aws_client, body):
         try:
             if not login_to_provider_portal(page, aws_client):
                 return False
-            page.goto(CLAIM_STATUS_URL, wait_until='domcontentloaded', timeout=60000)
-            _wait_for(page, lambda: page.query_selector('mat-select, [role="combobox"]') is not None, timeout=20)
-            time.sleep(0.5)
-            _apply_filters(page, since, include_zero=bool(body.get('include_zero')))
+            open_window(window['now'])
             return _row_count(page) > 0
         except Exception as e:
             logger.warning(f"  ⚠️ searching again failed: {str(e)[:120]}")
@@ -936,123 +967,147 @@ def _run_eob_capture(page, aws_client, body):
     captured_checks, failed_checks = [], []
     stop = False
     refresh_failed, refresh_off = 0, False   # stop asking after 5 failures in a row
-    unread = False  # the search never answered: nothing below was looked at
-    while not stop:
-        _back_to_results(page)
-        rows, hdrs, raw = _visible_results(page)
-        if not rows and pages == 0 and not _no_results(page):
-            logger.warning("  ⚠️ the results list did not load — pressing Search once more")
-            _search_again(page)
-            rows, hdrs, raw = _visible_results(page)
-        if not rows and pages == 0:
-            if _no_results(page):
-                logger.info("  portal reports no claims for these filters")
-            else:
-                try:
-                    said = re.sub(r'\s+', ' ', page.inner_text('body'))[-400:]
-                except Exception:
-                    said = ''
-                logger.warning(f"  ⚠️ no rows parsed. headers seen: {hdrs[:20]}; "
-                               f"raw rows: {len(raw)}; first raw: {raw[0]['cells'][:12] if raw else None}")
-                logger.warning(f"  the page ends with: {said!r}")
-                _shot(page, 'results_unparsed')
-                unread = True
-            break
-        rows_seen = max(rows_seen, len(rows))
-        if pages == 0:
-            # The layout, once per run, so a change in the portal is visible
-            # in the log rather than guessed at.
-            logger.info(f"  columns: {hdrs}")
-            if raw:
-                logger.info(f"  first row: {raw[0]['cells'][:14]}")
-                logger.info(f"  first row links: {[l['text'] for l in raw[0]['links']][:8]}")
-            if rows and not any(_check_no(r) for r in rows):
-                logger.warning("  ⚠️ rows were read but none carries a check number — the results "
-                               "table is not laid out as expected; not paging further")
-                _shot(page, 'results_no_checks')
-                break
-
-        checks = {}
-        for r in rows:
-            ck = _check_no(r)
-            if not ck:
-                continue
-            checks.setdefault(ck, {'href': '', 'rows': []})
-            checks[ck]['rows'].append(r)
-            if r.get('check_href') and not checks[ck]['href']:
-                checks[ck]['href'] = r['check_href']
-        new = [ck for ck in checks if ck not in seen]
-        logger.info(f"📄 results page {pages + 1}: {len(rows)} row(s) on screen, {len(new)} check(s) not yet looked at")
-
-        for ck in new:
-            seen.add(ck)
-            info = checks[ck]
-            if only and ck != only:
-                continue
-            if done.get(ck) and not force and ck in stale and not refresh_off:
-                # On file, not cashed when last read: its status today.
-                try:
-                    status = _refresh_status(page, aws_client, ck)
-                    stale.discard(ck)
-                    refreshed += 1
-                    refresh_failed = 0
-                    if status and FINAL_STATUS_RX.search(status):
-                        changed.append(ck)
-                        logger.info(f"  🔄 check {ck}: now {status}")
-                except Exception as e:
-                    refresh_failed += 1
-                    logger.warning(f"  ⚠️ check {ck}: status not refreshed ({str(e)[:120]}) — the earlier answer stands")
-                    if refresh_failed >= REFRESH_GIVE_UP:
-                        refresh_off = True
-                        logger.error(f"❌ {refresh_failed} status checks failed in a row — not asking the rest this run "
-                                     f"(their earlier status stands). See the screenshot *_click_blocked.png.")
-                skipped += 1
-                continue
-            if done.get(ck) and not force:
-                skipped += 1
-                if only:
-                    logger.info(f"  check {only} is already on file (force:true re-opens it)")
-                    stop = True
-                    break
-                continue
-            if limit and captured + failed >= limit:
-                stop = True
-                break
-            try:
-                _capture_check(page, aws_client, ck, info['href'], info['rows'], claim_idx, known_pdfs,
-                               download_eob=download_eob)
-                captured += 1
-                captured_checks.append(ck)
-                done[ck] = True
-            except Exception as e:
-                failed += 1
-                failed_checks.append(ck)
-                logger.error(f"  ❌ Check {ck} failed: {e}")
-                _shot(page, f'{ck}_error')
-            logger.info(f"  progress: {captured} captured · {skipped} on file · {failed} failed")
-            if only:
-                # The one check asked for has been looked at; no need to
-                # page through the rest of the results.
-                stop = True
-                break
+    unread_windows, read_windows, total_pages = [], 0, 0
+    for wi, w in enumerate(windows):
         if stop:
             break
-
-        # Next page of results. After a back the portal may be at the first
-        # page again, so keep loading until something unseen appears.
-        _back_to_results(page)
-        found_new = False
-        for _ in range(200):
-            if not _show_more(page):
+        if wi:
+            try:
+                open_window(w)
+            except Exception as e:
+                logger.warning(f"  ⚠️ {w[0]} → {w[1]}: the search could not be opened ({str(e)[:100]})")
+                unread_windows.append(w)
+                continue
+        if len(windows) > 1:
+            logger.info(f"🗓  {w[0]} → {w[1]} ({wi + 1} of {len(windows)})")
+        pages = 0
+        unread = False  # this month's search never answered
+        while not stop:
+            _back_to_results(page)
+            rows, hdrs, raw = _visible_results(page)
+            if not rows and pages == 0 and not _no_results(page):
+                logger.warning("  ⚠️ the results list did not load — pressing Search once more")
+                _search_again(page)
+                rows, hdrs, raw = _visible_results(page)
+            if not rows and pages == 0:
+                if _no_results(page):
+                    logger.info("  portal reports no claims for these filters")
+                else:
+                    try:
+                        said = re.sub(r'\s+', ' ', page.inner_text('body'))[-400:]
+                    except Exception:
+                        said = ''
+                    logger.warning(f"  ⚠️ no rows parsed. headers seen: {hdrs[:20]}; "
+                                   f"raw rows: {len(raw)}; first raw: {raw[0]['cells'][:12] if raw else None}")
+                    logger.warning(f"  the page ends with: {said!r}")
+                    _shot(page, 'results_unparsed')
+                    unread = True
                 break
-            pages += 1
-            rows, _h, _r = _visible_results(page)
-            if any(_check_no(r) and _check_no(r) not in seen for r in rows):
-                found_new = True
-                break
-        if not found_new:
-            break
+            rows_seen = max(rows_seen, len(rows))
+            if pages == 0:
+                # The layout, once per run, so a change in the portal is visible
+                # in the log rather than guessed at.
+                if wi == 0:
+                    logger.info(f"  columns: {hdrs}")
+                if raw and wi == 0:
+                    logger.info(f"  first row: {raw[0]['cells'][:14]}")
+                    logger.info(f"  first row links: {[l['text'] for l in raw[0]['links']][:8]}")
+                if rows and not any(_check_no(r) for r in rows):
+                    logger.warning("  ⚠️ rows were read but none carries a check number — the results "
+                                   "table is not laid out as expected; not paging further")
+                    _shot(page, 'results_no_checks')
+                    break
 
+            checks = {}
+            for r in rows:
+                ck = _check_no(r)
+                if not ck:
+                    continue
+                checks.setdefault(ck, {'href': '', 'rows': []})
+                checks[ck]['rows'].append(r)
+                if r.get('check_href') and not checks[ck]['href']:
+                    checks[ck]['href'] = r['check_href']
+            new = [ck for ck in checks if ck not in seen]
+            logger.info(f"📄 results page {pages + 1}: {len(rows)} row(s) on screen, {len(new)} check(s) not yet looked at")
+
+            for ck in new:
+                seen.add(ck)
+                info = checks[ck]
+                if only and ck != only:
+                    continue
+                if done.get(ck) and not force and ck in stale and not refresh_off:
+                    # On file, not cashed when last read: its status today.
+                    try:
+                        status = _refresh_status(page, aws_client, ck)
+                        stale.discard(ck)
+                        refreshed += 1
+                        refresh_failed = 0
+                        if status and FINAL_STATUS_RX.search(status):
+                            changed.append(ck)
+                            logger.info(f"  🔄 check {ck}: now {status}")
+                    except Exception as e:
+                        refresh_failed += 1
+                        logger.warning(f"  ⚠️ check {ck}: status not refreshed ({str(e)[:120]}) — the earlier answer stands")
+                        if refresh_failed >= REFRESH_GIVE_UP:
+                            refresh_off = True
+                            logger.error(f"❌ {refresh_failed} status checks failed in a row — not asking the rest this run "
+                                         f"(their earlier status stands). See the screenshot *_click_blocked.png.")
+                    skipped += 1
+                    continue
+                if done.get(ck) and not force:
+                    skipped += 1
+                    if only:
+                        logger.info(f"  check {only} is already on file (force:true re-opens it)")
+                        stop = True
+                        break
+                    continue
+                if limit and captured + failed >= limit:
+                    stop = True
+                    break
+                try:
+                    _capture_check(page, aws_client, ck, info['href'], info['rows'], claim_idx, known_pdfs,
+                                   download_eob=download_eob)
+                    captured += 1
+                    captured_checks.append(ck)
+                    done[ck] = True
+                except Exception as e:
+                    failed += 1
+                    failed_checks.append(ck)
+                    logger.error(f"  ❌ Check {ck} failed: {e}")
+                    _shot(page, f'{ck}_error')
+                logger.info(f"  progress: {captured} captured · {skipped} on file · {failed} failed")
+                if only:
+                    # The one check asked for has been looked at; no need to
+                    # page through the rest of the results.
+                    stop = True
+                    break
+            if stop:
+                break
+
+            # Next page of results. After a back the portal may be at the first
+            # page again, so keep loading until something unseen appears.
+            _back_to_results(page)
+            found_new = False
+            for _ in range(200):
+                if not _show_more(page):
+                    break
+                pages += 1
+                rows, _h, _r = _visible_results(page)
+                if any(_check_no(r) and _check_no(r) not in seen for r in rows):
+                    found_new = True
+                    break
+            if not found_new:
+                break
+        total_pages += pages + 1
+        if unread:
+            unread_windows.append(w)
+        else:
+            read_windows += 1
+
+    unread = bool(unread_windows) and not read_windows
+    if unread_windows and read_windows:
+        logger.error(f"❌ Blue Shield did not answer for {len(unread_windows)} of {len(windows)} month(s): "
+                     + ', '.join(f"{a}→{b}" for a, b in unread_windows[:6]) + " — the next run asks them again")
     if unread:
         logger.error("❌ Blue Shield: logged in, but the results list never loaded — no check was read "
                      "or refreshed this run; what is on file stands. Run it again.")
@@ -1060,7 +1115,7 @@ def _run_eob_capture(page, aws_client, body):
                 'captured': 0, 'skipped': 0, 'failed': 0, 'refreshed': 0, 'status_changed': [],
                 'checks': 0, 'rows': 0, 'captured_checks': [], 'failed_checks': []}
     logger.info(f"═══ Remittance complete: {captured} captured · {skipped} already on file · {failed} failed "
-                f"· {len(seen)} check(s) seen over {pages + 1} page(s)"
+                f"· {len(seen)} check(s) seen over {total_pages} page(s)"
                 + (f" · {refreshed} status(es) asked again, {len(changed)} now cashed or voided" if refresh else '')
                 + (f" · {len(stale)} uncashed check(s) not asked again (not listed, or the asking failed)" if refresh and stale else '') + " ═══")
     return {'ok': True, 'captured': captured, 'skipped': skipped, 'failed': failed,

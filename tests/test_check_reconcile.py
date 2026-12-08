@@ -825,7 +825,7 @@ class TheTaskIsWiredReadOnly(unittest.TestCase):
         c = _read('src/eob/capture.py')
         self.assertIn("'captured_checks': captured_checks, 'failed_checks': failed_checks", c)
         # One check asked for: looked at, then stop — no paging through the rest.
-        self.assertIn("            if only:\n                # The one check asked for has been looked at", c)
+        self.assertIn("                if only:\n                    # The one check asked for has been looked at", c)
         self.assertIn("'check data only'", c)
         self.assertNotIn("· PDF {'ok' if s3_path else 'MISSING'}", c)
 
