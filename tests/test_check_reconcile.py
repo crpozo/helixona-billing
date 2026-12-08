@@ -701,7 +701,9 @@ class TheFolderIsReadThroughTheBrowser(unittest.TestCase):
 
     def test_the_run_prefers_it_over_the_s3_inbox_when_a_browser_is_there(self):
         r = _read('src/checks/run.py')
-        self.assertIn("if get_page is not None:\n            page = get_page()\n            site, folder = spb.open_folder(", r)
+        self.assertIn("if get_page is not None:\n            page = get_page()\n", r)
+        self.assertIn("site, folder = spb.open_folder(page, link=body.get('share_link') or creds.get('share_link'), creds=creds,", r)
+        self.assertIn("wait = max(60, min(900, int(body.get('sharepoint_wait') or 240)))", r)
         self.assertIn("read_new_copies(aws_client, table, body, prefer=targets, get_page=get_page)", r)
         self.assertIn("DEFAULT_SHARE_LINK = ('https://helixona.sharepoint.com/:f:/s/BillingDepartment/'", _read('src/checks/sharepoint_browser.py'))
 

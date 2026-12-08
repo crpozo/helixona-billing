@@ -553,7 +553,10 @@ class Wiring(unittest.TestCase):
         self.assertNotIn('send: true', acts[0])
         posting = re.search(r'ACTIONS\.posting = \[(.*?)\];', h, re.S).group(1).split("{icon:")[1:]
         self.assertNotIn('post: true', posting[int(pages['posting'])])
-        self.assertNotIn('post: true', posting[1])
+        self.assertNotIn('post: true', posting[2])
+        self.assertIn('Sign in to SharePoint', posting[1])
+        self.assertIn('sharepoint_wait: 600', posting[1])
+        self.assertIn('blue_shield: false', posting[1])
 
     def test_the_page_is_light_with_a_switch_to_dark(self):
         os.environ.setdefault('SQS_QUEUE_URL', 'https://sqs.test/q')

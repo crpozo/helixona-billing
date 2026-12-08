@@ -95,7 +95,11 @@ def _sources(aws_client, body, get_page=None):
             return sp.list_check_files(token, creds), (lambda it, d: sp.download(it, d)), 'sharepoint'
         if get_page is not None:
             page = get_page()
-            site, folder = spb.open_folder(page, link=body.get('share_link') or creds.get('share_link'), creds=creds)
+            # sharepoint_wait: how long a person has to finish Microsoft's sign-in
+            # on the live screen (the one-time sign-in card gives ten minutes).
+            wait = max(60, min(900, int(body.get('sharepoint_wait') or 240)))
+            site, folder = spb.open_folder(page, link=body.get('share_link') or creds.get('share_link'), creds=creds,
+                                           wait_for_person=wait)
             skip = tuple(body.get('skip_folders') or spb.SKIP_FOLDERS)
             return (spb.list_folder(page, site, folder, skip=skip),
                     (lambda it, d: spb.download(page, it, d)), 'sharepoint')

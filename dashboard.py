@@ -1684,6 +1684,9 @@ window.scrollToEl = function(sel){
             {icon: '📥', title: 'Daily run', task: 'b10_daily',
              desc: 'Walks Blue Shield and saves each new EOB (and the EOB of every deposited check that has none), asks again the status of uncashed checks, reads the scans and Karina&#39;s tracker, looks the checks up in eCW, and refreshes the list of payments ready to enter. Reads only.',
              payload: {since: '07/01/2025', limit_checks: 0, check_eft: ''}},
+            {icon: '🔑', title: 'Sign in to SharePoint (one time)', task: 'b10_daily',
+             desc: 'Opens SharePoint in this bot&#39;s browser and waits 10 minutes for you. Open Live screen, sign in with the Helixona account, answer Microsoft&#39;s code and tick Stay signed in. Needed once: each bot has its own browser. Blue Shield and eCW are not opened.',
+             payload: {since: '07/01/2025', blue_shield: false, copies: true, limit_files: 1, tracker: false, ecw: false, era: false, sharepoint_wait: 600}},
             {icon: '🧪', title: 'Dry run: 1 payment in eCW', task: 'eob_post',
              desc: 'Takes one READY check (or the one you name), opens Single Ins Payment in eCW, fills the Payments popup with the values it would enter, takes a screenshot and cancels. Nothing is saved in eCW.',
              payload: {since: '07/01/2025', limit_checks: 1, post: false},
@@ -1822,7 +1825,7 @@ window.scrollToEl = function(sel){
             denials: ['Denied claims', 'eCW · The payer’s reason and the SOP’s answer', 1, 0],
             priority: ['Claim priorities', 'eCW · Open claims by age, the overdue first', 0, 2],
             reminders: ['Patient check reminders', 'Blue Shield · Review and prepare patient reminders', 0, 1],
-            posting: ['Payment posting', 'Blue Shield · From the EOB to the payment in eCW', 1, 0],
+            posting: ['Payment posting', 'Blue Shield · From the EOB to the payment in eCW', 2, 0],
         };
         const PAGE_LABELS = { 'Find new checks and draft': 'Find checks & draft', 'Dry run: 1 payment in eCW': 'Dry run on 1 payment',
             'Prioritize without creating claims': 'Prioritize open claims', 'Review denied claims in eCW': 'Review denied claims' };
