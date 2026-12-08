@@ -178,6 +178,7 @@ def patient_checks(eobs, held=(), since=None, fresh_after=None):
         read_on = max((d for d in (_date(q.get('status_checked_at')), _date(q.get('captured_at'))) if d), default=None)
         out.append({
             'status_read_on': read_on.isoformat() if read_on else '',
+            'has_eob': bool(q.get('eob_pdf_s3_path')),
             'status_fresh': fresh_after is None or bool(read_on and read_on >= fresh_after),
             'check_number': key,
             # As Blue Shield prints it, leading zeros kept: the patient reads
@@ -399,7 +400,7 @@ def run_patient_check_reminders(aws_client, body, login=None, get_page=None, ope
             progress('blue_shield', f"portal not read ({str(e)[:100]}) — using the checks on file")
     eobs = scan_all(aws_client.dynamodb.Table(EOB_TABLE),
                     ProjectionExpression='check_eft, check_amount, check_status, check_date, cashed_date, '
-                                         'payee_name, paid_to_member, claims, status_checked_at, captured_at')
+                                         'payee_name, paid_to_member, claims, status_checked_at, captured_at, eob_pdf_s3_path')
     try:
         held = scan_all(aws_client.dynamodb.Table(CHECKS_TABLE),
                         ProjectionExpression='check_number, has_copy, in_tracker, in_ecw')
@@ -520,6 +521,7 @@ def run_patient_check_reminders(aws_client, body, login=None, get_page=None, ope
         item['claim_match'] = r.get('claim_match', '')
         item['check_full'] = r.get('check_full') or r['check_number']
         item['status_read_on'] = r.get('status_read_on', '')
+        item['has_eob'] = bool(r.get('has_eob'))
         if r.get('card_on_file') is not None:
             item['card_on_file'] = bool(r['card_on_file'])
         item.update(reminders_sent=n, updated_at=_now(), first_seen=prev.get('first_seen') or _now(), next_action=r['action'])

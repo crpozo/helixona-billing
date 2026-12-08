@@ -194,5 +194,78 @@ class FacingTheInternet(unittest.TestCase):
         self.assertNotIn('admin?key={admin_key()}', src)
 
 
+class ThePeopleWhoOnlyLook(unittest.TestCase):
+    """The operator, 2026-12-08: a dashboard for people who are not technical
+    and do nothing with the bot. A second PIN that can read and cannot act."""
+
+    def setUp(self):
+        for name, value in (('VIEWER_PIN', '7788'), ('DASHBOARD_PIN', '2201')):
+            p = mock.patch.object(dashboard, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        dashboard._pin_tries.clear()
+        self.c = dashboard.app.test_client()
+        r = self.c.post('/pin', data={'pin': '7788'}, environ_base=OUTSIDE)
+        self.assertEqual((r.status_code, r.headers['Location']), (302, '/view'))
+
+    def test_it_sees_the_pages_and_the_data(self):
+        r = self.c.get('/view', environ_base=OUTSIDE)
+        self.assertEqual(r.status_code, 200)
+        self.assertIn(b'data-viewer="1"', r.data)
+        self.assertIn(b'View only', r.data)
+        self.assertIn(b'const VIEWER = true', r.data)
+        self.assertEqual(self.c.get('/', environ_base=OUTSIDE).headers['Location'], '/view')
+        for path in ('/api/reminders', '/api/post-queue', '/api/checks', '/api/run-status'):
+            self.assertNotIn(self.c.get(path, environ_base=OUTSIDE).status_code, (401, 403), path)
+
+    def test_it_cannot_run_stop_send_or_read_the_logs(self):
+        with mock.patch.object(dashboard, 'sqs') as sqs, mock.patch.object(dashboard.subprocess, 'run') as run:
+            for path, body in (('/api/send-task', {'task_type': 'patient_check_reminders', 'send': True, 'bot': 'reminders'}),
+                               ('/api/send-task', {'task_type': 'eob_post', 'post': True, 'bot': 'posting'}),
+                               ('/api/stop-agent', {}), ('/api/delete-all-claims', {}), ('/api/bank/review', {}),
+                               ('/api/mfa-code', {'code': '123456'})):
+                r = self.c.post(path, json=body, environ_base=OUTSIDE)
+                self.assertEqual(r.status_code, 403, path)
+                self.assertTrue(r.get_json()['read_only'])
+            sqs.send_message.assert_not_called()
+            sqs.purge_queue.assert_not_called()
+            run.assert_not_called()
+        for path in ('/api/logs', '/api/usage', '/api/pin-valid'):
+            self.assertEqual(self.c.get(path, environ_base=OUTSIDE).status_code, 403, path)
+        self.assertEqual(self.c.get('/admin', environ_base=OUTSIDE).headers['Location'], '/view')
+
+    def test_the_screens_stay_closed_to_it(self):
+        # The bots' screens ask /api/pin-valid about the hx_pin cookie; a viewer has none.
+        raw = self.c.get_cookie('hx_view')
+        self.assertIsNotNone(raw)
+        self.assertIsNone(self.c.get_cookie('hx_pin'))
+        other = dashboard.app.test_client()
+        other.set_cookie('hx_pin', raw.value)          # the viewer cookie, presented as the operator's
+        self.assertEqual(other.get('/api/pin-valid', environ_base={'REMOTE_ADDR': '127.0.0.1'}).status_code, 401)
+
+    def test_without_a_viewer_pin_there_is_no_second_door(self):
+        raw = self.c.get_cookie('hx_view').value
+        with mock.patch.object(dashboard, 'VIEWER_PIN', ''):
+            self.assertEqual(self.c.get('/api/reminders', environ_base=OUTSIDE).status_code, 401)
+            fresh = dashboard.app.test_client()
+            self.assertEqual(fresh.post('/pin', data={'pin': ''}, environ_base={'REMOTE_ADDR': '198.51.100.77'}).status_code, 401)
+        # The operator's PIN still opens everything, and /view too.
+        op = dashboard.app.test_client()
+        op.post('/pin', data={'pin': '2201'}, environ_base={'REMOTE_ADDR': '198.51.100.78'})
+        self.assertEqual(op.get('/view', environ_base={'REMOTE_ADDR': '198.51.100.78'}).status_code, 200)
+        self.assertEqual(op.get('/', environ_base={'REMOTE_ADDR': '198.51.100.78'}).status_code, 200)
+
+    def test_the_eob_opens_by_check_number_only(self):
+        self.assertEqual(self.c.get('/api/eob_pdf/..%2Fetc', environ_base=OUTSIDE).status_code, 404)
+        self.assertEqual(self.c.get('/api/eob_pdf/abc', environ_base=OUTSIDE).status_code, 400)
+        table = mock.Mock()
+        table.get_item.return_value = {'Item': {}}
+        with mock.patch.object(dashboard, 'dynamodb') as ddb:
+            ddb.Table.return_value = table
+            r = self.c.get('/api/eob_pdf/31401901', environ_base=OUTSIDE)
+        self.assertEqual(r.status_code, 404)
+        self.assertIn('No EOB is saved', r.get_json()['error'])
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -108,6 +108,14 @@ DASHBOARD_PIN = os.environ.get('DASHBOARD_PIN', '2201').strip()
 # in .env still connects a person past the PIN without typing it.
 VNC_PASSWORD = os.environ.get('VNC_PASSWORD', '').strip()
 PIN_COOKIE = 'hx_pin'
+# A second, read-only door (the operator, 2026-12-08: "a dashboard for people
+# who are not technical and do nothing with the bot — they only look").
+# VIEWER_PIN opens /view and nothing that changes anything: no run, no stop,
+# no log, no screen. Unset, /view is still there for whoever has the main PIN.
+VIEWER_PIN = os.environ.get('VIEWER_PIN', '').strip()
+VIEW_COOKIE = 'hx_view'
+# What a viewer may not even read: the bots' logs and screens, the admin corner.
+VIEWER_DENIED = ('/api/logs', '/admin', '/api/usage', '/api/pin-valid', '/api/mfa-code')
 PIN_HOURS = 12
 PIN_MAX_TRIES = 5
 PIN_LOCK_SECONDS = 600
@@ -117,6 +125,19 @@ _pin_tries = {}      # address → [wrong tries, locked until (epoch seconds)]
 def _pin_serializer():
     # Signed with the admin key AND the PIN: changing the PIN signs everyone out.
     return URLSafeSerializer(admin_key() + '|' + DASHBOARD_PIN, salt='helixona-pin')
+
+
+def viewer_ok():
+    """The request carries a good read-only cookie."""
+    import time as _t
+    raw = request.cookies.get(VIEW_COOKIE, '')
+    if not raw or not VIEWER_PIN:
+        return False
+    try:
+        issued = float(URLSafeSerializer(admin_key() + '|view|' + VIEWER_PIN, salt='helixona-view').loads(raw))
+    except (BadSignature, TypeError, ValueError):
+        return False
+    return 0 <= _t.time() - issued < PIN_HOURS * 3600
 
 
 def pin_ok():
@@ -182,7 +203,14 @@ def pin_gate():
         mins = int((until - now) // 60) + 1
         return render_template_string(PIN_PAGE, next=nxt, error=f'Too many wrong tries. Try again in {mins} min.'), 429
     if request.method == 'POST':
-        if hmac.compare_digest(str(request.form.get('pin') or '').strip(), DASHBOARD_PIN):
+        typed = str(request.form.get('pin') or '').strip()
+        if VIEWER_PIN and VIEWER_PIN != DASHBOARD_PIN and hmac.compare_digest(typed, VIEWER_PIN):
+            _pin_tries.pop(addr, None)
+            resp = make_response(redirect('/view'))
+            resp.set_cookie(VIEW_COOKIE, URLSafeSerializer(admin_key() + '|view|' + VIEWER_PIN, salt='helixona-view').dumps(now),
+                            max_age=PIN_HOURS * 3600, httponly=True, samesite='Lax')
+            return resp
+        if hmac.compare_digest(typed, DASHBOARD_PIN):
             _pin_tries.pop(addr, None)
             resp = make_response(redirect(nxt))
             resp.set_cookie(PIN_COOKIE, _pin_serializer().dumps(now), max_age=PIN_HOURS * 3600, httponly=True, samesite='Lax')
@@ -210,6 +238,14 @@ def _require_pin():
     person back to the PIN); a page is redirected."""
     if not DASHBOARD_PIN or request.path in ('/pin', '/logout', '/favicon.ico') or _from_this_host() or pin_ok():
         return None
+    if viewer_ok():
+        # Looking only: GET, and not the logs, the screens or the admin corner.
+        denied = request.method not in ('GET', 'HEAD') or any(request.path == d or request.path.startswith(d + '/') for d in VIEWER_DENIED)
+        if not denied:
+            return redirect('/view') if request.path == '/' else None
+        if request.path.startswith('/api/'):
+            return jsonify({'error': 'This access is read-only', 'read_only': True}), 403
+        return redirect('/view')
     if request.path.startswith('/api/'):
         return jsonify({'error': 'PIN required', 'pin_required': True}), 401
     from urllib.parse import quote
@@ -808,9 +844,20 @@ tr.row-detail td{background:var(--card2);padding:16px 20px 18px;font-size:13px}
 .detail-grid h5{font:600 10px/1 'Inter',sans-serif;letter-spacing:1.4px;text-transform:uppercase;color:var(--text-muted);margin-bottom:6px}
 .foot-note{margin:16px 6px 0;font-size:14px;font-style:italic;color:var(--text-muted)}
 
+/* Viewer: the same pages with nothing to press that changes anything. */
+body[data-viewer] .page-actions, body[data-viewer] .main > .task-panel, body[data-viewer] .rail-back, body[data-viewer] #live-toggle,
+body[data-viewer] #stopBtn, body[data-viewer] #novnc-link, body[data-viewer] #usage-pill, body[data-viewer] .run-toasts,
+body[data-viewer] #bank-file, body[data-viewer] [onclick*="uploadBank"], body[data-viewer] [onclick*="reviewBank"],
+body[data-viewer] [onclick*="uploadEncounterFile"], body[data-viewer] [onclick*="skipProgressNote"], body[data-viewer] #live-screen,
+body[data-viewer] #usage-panel{display:none !important}
+.view-tag{font:500 12px/1 'Inter',sans-serif;color:var(--text-muted);border:1px solid var(--bdr2);border-radius:999px;padding:6px 12px;margin-left:14px}
+.file-link{display:inline-flex;align-items:center;gap:6px;font:500 13px/1 'Inter',sans-serif;color:var(--text-primary);border:1px solid var(--bdr2);border-radius:8px;padding:6px 10px;margin:2px 6px 2px 0;background:var(--card)}
+.file-link:hover{border-color:var(--accent);color:var(--accent)}
 /* The Run panel and the log: a drawer on the right, opened from "Run & log". */
 .main > .task-panel{position:fixed;top:0;right:0;bottom:0;width:min(420px,94vw);z-index:1050;background:var(--bg);border-left:1px solid var(--bdr2);padding:18px 18px 30px;overflow-y:auto;transform:translateX(102%);transition:transform .22s ease;box-shadow:none;grid-column:auto !important;grid-row:auto !important}
 body.rail-open .main > .task-panel{transform:none;box-shadow:-18px 0 50px rgba(30,25,15,.16)}
+.bs-drawer{box-shadow:none}
+.bs-drawer.active{box-shadow:-20px 0 40px rgba(0,0,0,.3)}
 .kpi b,.hero-num,.page-head h1,.pa.primary{font-feature-settings:'lnum' 1,'tnum' 1}
 .rail-back{position:fixed;inset:0;background:rgba(25,20,12,.32);z-index:1040}
 .rail-head{display:flex;align-items:center;justify-content:space-between;font-family:'Playfair Display',serif;font-size:20px;font-weight:600;margin-bottom:4px}
@@ -894,7 +941,7 @@ body.rail-open .main > .task-panel{transform:none;box-shadow:-18px 0 50px rgba(3
 }
 </style>
 </head>
-<body>
+<body{% if viewer %} data-viewer="1"{% endif %}>
 <div class="app">
 
   <!-- ═══════════════ MAIN ═══════════════ -->
@@ -910,7 +957,7 @@ body.rail-open .main > .task-panel{transform:none;box-shadow:-18px 0 50px rgba(3
             <div class="brand-s">Billing Agent · v1</div>
           </div>
         </div>
-        <span class="tb-title">Billing Agent</span>
+        <span class="tb-title">Billing Agent</span>{% if viewer %}<span class="view-tag">View only</span>{% endif %}
         <button id="stopBtn" class="stop-btn" onclick="stopAgent()">⛔ Stop Agent</button>
         <a id="novnc-link" href="http://54.189.175.233:6080/vnc.html" target="_blank" class="novnc-link">🖥️ noVNC</a>
         <button id="live-toggle" class="novnc-link" onclick="toggleLiveScreen()" title="Watch the active bot's browser here">👁️ Live screen</button>
@@ -1798,6 +1845,7 @@ window.scrollToEl = function(sel){
         window.activeBot = 'submissions';
 
         const BOT_NOVNC = {{ bot_novnc | tojson }};
+        const VIEWER = {{ (viewer or false) | tojson }};
         const VNC_PW = {{ vnc_password | tojson }};
         const vncPw = () => VNC_PW ? '&password=' + encodeURIComponent(VNC_PW) : '';
         const BOT_NAMES = {{ bot_names | tojson }};
@@ -1849,7 +1897,7 @@ window.scrollToEl = function(sel){
             set('page-title', pg[0]); set('page-sub', pg[1]);
             const acts = ACTIONS[bot] || [], box = document.getElementById('page-actions');
             const label = a => PAGE_LABELS[a.title] || a.title;
-            if (box) box.innerHTML =
+            if (box) box.innerHTML = VIEWER ? '' :
                 (pg[2] != null && acts[pg[2]] ? `<button class="pa" type="button" onclick="runAction('${bot}', ${pg[2]})">${label(acts[pg[2]])}</button>` : '')
                 + `<button class="pa line" type="button" onclick="toggleRail(true)">Run &amp; log</button>`
                 + (pg[3] != null && acts[pg[3]] ? `<button class="pa primary" type="button" onclick="runAction('${bot}', ${pg[3]})">${label(acts[pg[3]])} →</button>` : '');
@@ -2554,7 +2602,7 @@ window.scrollToEl = function(sel){
                   <td>${esc(r.payer || '')}<div style="font-size:11px;color:var(--text-muted)">${esc((r.patients || []).join(' · '))}${(r.claim_ids || []).length ? ' · claim ' + esc(r.claim_ids.join(', ')) : ''}</div></td>
                   <td class="num">${money(r.amount)}${r.approve_to_pay && r.approve_to_pay !== r.amount ? `<div style="font-size:11px;color:var(--text-muted)">${money(r.approve_to_pay)} approved</div>` : ''}</td>
                   <td>${r.in_tracker ? '<span style="color:var(--success)">deposited</span>' : '<span style="color:var(--text-muted)">not yet</span>'}<div style="font-size:11px;color:var(--text-muted)">${r.tracker_deposit ? 'dep. ' + esc(r.tracker_deposit) : ''}${r.tracker_received ? ' · rcvd ' + esc(r.tracker_received) : ''}</div></td>
-                  <td>${r.has_eob ? '<span style="color:var(--success)">saved</span>' : '<span style="color:var(--warning)">not saved</span>'}</td>
+                  <td>${r.eob_file ? `<a class="file-link" href="/api/eob_pdf/${esc(r.check)}" target="_blank" rel="noopener" title="The EOB saved from the payer's portal">EOB</a>` : r.has_eob ? '<span style="color:var(--success)">in the scan</span>' : '<span style="color:var(--warning)">not saved</span>'}${r.scan_url ? `<a class="file-link" href="${esc(r.scan_url)}" target="_blank" rel="noopener" title="${esc(r.scan_file || 'The scanned check in SharePoint')}">Check scan</a>` : ''}</td>
                   <td style="font-size:12px">${esc(r.reason || '')}${r.last_attempt ? `<div style="font-size:11px;color:var(--text-muted)">${esc(r.last_mode === 'post' ? 'post' : 'dry run')}: ${esc(r.last_attempt)} · ${esc(r.last_attempt_at || '')}${r.claim_status ? ' · status → ' + esc(r.claim_status) : ''}</div>` : ''}</td>
                 </tr>`).join('');
         }
@@ -2828,6 +2876,7 @@ window.scrollToEl = function(sel){
                   <div><h5>Blue Shield</h5>${esc(r.bs_status || '—')}<div style="font-size:11px;color:var(--text-muted)">${r.in_hand ? 'at Helixona: ' + esc(r.in_hand_how) : r.cashed ? 'cashed ' + esc(r.cashed_date || '') : r.reconciled ? 'not received' : 'not reconciled yet'}</div></div>
                   <div><h5>Contact · OhMD</h5>${r.ohmd_status ? `<span style="color:${r.ohmd_status === 'sent' ? 'var(--success)' : r.ohmd_status === 'typed' ? 'var(--info)' : 'var(--bad)'}" title="${esc(r.ohmd_reason || '')}">OhMD: ${esc(r.ohmd_status)}</span>` : (r.acct_no || r.dob) ? 'acct ' + esc(r.acct_no || '—') : r.email ? esc(r.email) : (open(r) ? '<span style="color:var(--bad)">not read in eCW yet</span>' : '—')}<div style="font-size:11px;color:var(--text-muted)">${esc(r.phone || '')}${r.email_source ? ' · ' + esc(r.email_source) : ''}</div>${r.card_on_file === false ? '<div style="font-size:11px;color:var(--bad)">no card on file</div>' : r.card_on_file === true ? '<div style="font-size:11px;color:var(--text-muted)">card on file</div>' : ''}</div>
                   <div><h5>Reminders</h5><strong>${nf(r.reminders_sent)}</strong> sent<div style="font-size:11px;color:var(--text-muted)">${r.last_reminder_at ? 'last ' + esc(r.last_reminder_at) : ''}${r.deadline ? ' · deadline ' + esc(r.deadline) : ''}</div></div>
+                  <div><h5>Files</h5>${r.has_eob ? `<a class="file-link" href="/api/eob_pdf/${esc(r.check_number)}" target="_blank" rel="noopener">EOB</a>` : '<span class="cell-sub">no EOB saved for this check</span>'}</div>
                   <div><h5>Stage</h5>${esc(r.stage)}${(r.claim_ids || []).length && r.claim_match ? '<div class="cell-sub">claim matched by ' + esc(r.claim_match) + '</div>' : ''}${(r.claim_ids || []).length ? '' : '<div class="cell-sub">no eCW claim matched</div>'}</div>
                 </div></td></tr>`; }).join('');
         }
@@ -3113,6 +3162,7 @@ window.scrollToEl = function(sel){
         }
 
         async function loadLogs() {
+            if (VIEWER) return;
             try {
                 const res = await fetch('/api/logs?bot=' + encodeURIComponent(window.activeBot || 'submissions'));
                 const data = await res.json();
@@ -3928,6 +3978,47 @@ def dashboard():
         bot_novnc={k: v['novnc_port'] for k, v in BOT_ROUTING.items()},
         vnc_password=VNC_PASSWORD,
         bot_names={k: v['name'] for k, v in BOT_ROUTING.items()})
+
+
+@app.route('/view')
+def viewer_dashboard():
+    """The same pages for people who only look: the tables, the numbers and
+    the files (EOB, scan, HCFA, notes) — no run, no stop, no log, no screen."""
+    return render_template_string(DASHBOARD_HTML,
+        deployed=DEPLOYED,
+        state_labels=STATE_LABELS,
+        pipeline_stages=PIPELINE_STAGES,
+        bot_novnc={k: v['novnc_port'] for k, v in BOT_ROUTING.items()},
+        vnc_password='',
+        viewer=True,
+        bot_names={k: v['name'] for k, v in BOT_ROUTING.items()})
+
+
+@app.route('/api/eob_pdf/<check>')
+def api_eob_pdf(check):
+    """The payer's EOB for one check, as the bot saved it from the portal."""
+    import re
+    if not re.match(r'^[0-9]{3,20}$', check or ''):
+        return jsonify({'error': 'Invalid check number'}), 400
+    try:
+        table = dynamodb.Table('helixona-eobs')
+        item = {}
+        for key in dict.fromkeys([check, check.lstrip('0'), check.lstrip('0').zfill(10)]):
+            item = table.get_item(Key={'check_eft': key}).get('Item') or {}
+            if item.get('eob_pdf_s3_path'):
+                break
+        path = str(item.get('eob_pdf_s3_path') or '')
+        m = re.match(r'^s3://([^/]+)/(.+)$', path)
+        if not m:
+            return jsonify({'error': 'No EOB is saved for this check yet'}), 404
+        import boto3
+        local = f'/tmp/eob_view_{check}.pdf'
+        boto3.client('s3', region_name='us-west-2').download_file(m.group(1), m.group(2), local)
+        resp = send_file(local, mimetype='application/pdf', download_name=f'EOB_{check}.pdf')
+        resp.headers['Content-Disposition'] = f'inline; filename="EOB_{check}.pdf"'
+        return resp
+    except Exception as e:
+        return jsonify({'error': f'EOB not available: {str(e)[:160]}'}), 404
 
 
 @app.route('/client')
