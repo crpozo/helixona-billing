@@ -2,7 +2,8 @@
 # One-time host setup for a bot's screen and queue (Denials by default;
 # `ROLE=priority bash setup_denials_host.sh 104 6085` for the Priority bot,
 # `ROLE=reminders bash setup_denials_host.sh 105 6086` for the Reminders bot,
-# `ROLE=posting bash setup_denials_host.sh 106 6087` for the Posting bot). Run ON the EC2
+# `ROLE=posting bash setup_denials_host.sh 106 6087` for the Posting bot,
+# `ROLE=encounters bash setup_denials_host.sh 107 6088` for the Encounters bot). Run ON the EC2
 # host, as root or with sudo:
 #
 #     sudo bash /opt/helixona-agent/setup_denials_host.sh
@@ -126,6 +127,17 @@ fi
 
 # ── 4. Restart what reads the new pieces ─────────────────────────────────
 say "Restart"
+# A bot added after the host learned to deploy itself: its unit comes from
+# the host's own clone of the repository.
+UNIT=/etc/systemd/system/helixona-agent-$ROLE.service
+for src in /opt/helixona-src/infra "$APP/infra"; do
+    if [ ! -f "$UNIT" ] && [ -f "$src/helixona-agent-$ROLE.service" ]; then
+        cp "$src/helixona-agent-$ROLE.service" "$UNIT"
+        echo "  installed $UNIT"
+    fi
+done
+systemctl daemon-reload
+systemctl enable helixona-agent-$ROLE 2>/dev/null || true
 systemctl restart helixona-agent-$ROLE helixona-dashboard
 sleep 2
 systemctl is-active helixona-agent-$ROLE helixona-dashboard | paste - - | sed "s/^/  $ROLE · dashboard: /"

@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     sqs_queue_url_priority: str = ""
     sqs_queue_url_reminders: str = ""
     sqs_queue_url_posting: str = ""
+    sqs_queue_url_encounters: str = ""
     s3_bucket_name: str = ""
     ecw_login_url: str = "https://eclinicalworks.com/login"
     secrets_manager_prefix: str = "prod/helixona/"
@@ -28,6 +29,7 @@ class Settings(BaseSettings):
     #   priority         helixona-agent-priority :104    6085   sqs_queue_url_priority
     #   reminders        helixona-agent-reminders :105   6086   sqs_queue_url_reminders
     #   posting          helixona-agent-posting  :106    6087   sqs_queue_url_posting
+    #   encounters       helixona-agent-encounters :107  6088   sqs_queue_url_encounters
     #
     # Each also has a name that says what it does, in the clinic's own words —
     # Intake, Follow-up, Remittance, Denials — kept with the dashboard's BOT_ROUTING,

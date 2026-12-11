@@ -27,6 +27,7 @@ _PROFILE_BY_ROLE = {
     'priority':      '/opt/helixona-agent/browser-profile-priority',
     'reminders':     '/opt/helixona-agent/browser-profile-reminders',
     'posting':       '/opt/helixona-agent/browser-profile-posting',
+    'encounters':    '/opt/helixona-agent/browser-profile-encounters',
 }
 
 

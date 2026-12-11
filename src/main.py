@@ -3119,6 +3119,11 @@ POSTING_TASKS = {'b10_daily', 'eob_post'}
 # nothing else: fenced both ways, like Remittance.
 REMINDER_TASKS = {'patient_check_reminders'}
 
+# The Encounters bot (B00, 2026-12): the locked notes that have no claim
+# yet, and — only when the task says "create": true — Claims IPE All for
+# them. It never submits, and it does nothing else: fenced both ways.
+ENCOUNTER_TASKS = {'encounter_claims'}
+
 
 def process_message(message: dict, aws_client: AWSClient):
     body = json.loads(message.get('Body', '{}'))
@@ -3152,6 +3157,12 @@ def process_message(message: dict, aws_client: AWSClient):
         logger.warning(f"BOT_ROLE=reminders refused task_type={task_type}")
         return
     if _settings.bot_role != 'reminders' and task_type in REMINDER_TASKS:
+        logger.warning(f"BOT_ROLE={_settings.bot_role} refused task_type={task_type}")
+        return
+    if _settings.bot_role == 'encounters' and task_type not in ENCOUNTER_TASKS:
+        logger.warning(f"BOT_ROLE=encounters refused task_type={task_type}")
+        return
+    if _settings.bot_role != 'encounters' and task_type in ENCOUNTER_TASKS:
         logger.warning(f"BOT_ROLE={_settings.bot_role} refused task_type={task_type}")
         return
 
@@ -11712,6 +11723,30 @@ def process_message(message: dict, aws_client: AWSClient):
                                create_claims=create_claims)
         except Exception as e:
             logger.error(f"Priority run failed: {e}")
+        finally:
+            if holder.get('manager'):
+                holder['manager'].stop()
+
+    elif task_type == 'encounter_claims':
+        # B00, from encounter to claim: the encounters whose progress note is
+        # LOCKED and that have no claim yet (src/encounters, docs/encounters.md).
+        # Reads only, unless the task says "create": true — then Claims IPE All
+        # creates the claims, and the Claims IPE window is closed without
+        # pressing anything: nothing is submitted to a payer.
+        logger.info("═══ B00 — encounters with a locked note → claims ═══")
+        from src.encounters.run import run_encounter_claims
+        holder = {}
+
+        def get_page():
+            if not holder.get('manager'):
+                holder['manager'] = BrowserManager().start(proxy_config=None)
+            return holder['manager'].new_page()
+
+        try:
+            run_encounter_claims(aws_client, body, login=_perform_ecw_login, get_page=get_page,
+                                 dismiss=_dismiss_ecw_data_error)
+        except Exception as e:
+            logger.error(f"Encounters run failed: {e}")
         finally:
             if holder.get('manager'):
                 holder['manager'].stop()

@@ -88,7 +88,7 @@ case "$(stat -c '%a' "$LIVE")" in *5|*7) ;; *) chmod 755 "$LIVE";; esac
 OWNER=${OWNER:-$($SYSTEMCTL show -p User --value helixona-dashboard 2>/dev/null || true)}
 [ -n "${OWNER:-}" ] && id "$OWNER" >/dev/null 2>&1 && chown -R "$OWNER": "$LIVE" --no-dereference 2>/dev/null || true
 for f in setup_denials_host.sh vnc_use_pin.sh auto_deploy.sh; do [ -f "$stage/infra/$f" ] && cp "$stage/infra/$f" "$LIVE/$f"; done
-for u in helixona-agent-eob helixona-agent-denials helixona-agent-priority helixona-agent-reminders helixona-agent-posting \
+for u in helixona-agent-eob helixona-agent-denials helixona-agent-priority helixona-agent-reminders helixona-agent-posting helixona-agent-encounters \
          helixona-unlocked-notes helixona-unlocked-notes-weekly helixona-autodeploy; do
   [ -f "$stage/infra/$u.service" ] && cp "$stage/infra/$u.service" "$UNITS/$u.service"
   [ -f "$stage/infra/$u.timer" ] && cp "$stage/infra/$u.timer" "$UNITS/$u.timer"
@@ -97,14 +97,14 @@ done
 if grep -qs vnc_pin_auth "$UNITS"/novnc*.service; then sed -i '/^VNC_PASSWORD=/d' "$LIVE/.env" 2>/dev/null || true; fi
 $SYSTEMCTL daemon-reload
 for s in helixona-agent helixona-agent-resub helixona-agent-eob helixona-agent-denials helixona-agent-priority \
-         helixona-agent-reminders helixona-agent-posting helixona-dashboard; do
+         helixona-agent-reminders helixona-agent-posting helixona-agent-encounters helixona-dashboard; do
   $SYSTEMCTL restart "$s" || say "⚠️ could not restart $s"
 done
 # Said only once it is true: every service must be up after the restart.
 sleep 4
 down=""
 for s in helixona-dashboard helixona-agent helixona-agent-resub helixona-agent-eob helixona-agent-denials helixona-agent-priority \
-         helixona-agent-reminders helixona-agent-posting; do
+         helixona-agent-reminders helixona-agent-posting helixona-agent-encounters; do
   [ "$($SYSTEMCTL is-active "$s" 2>/dev/null)" = active ] || down="$down $s"
 done
 if [ -n "$down" ]; then

@@ -100,6 +100,8 @@ scp -i $KEY_FILE -o StrictHostKeyChecking=no \
     infra/helixona-agent-reminders.service ubuntu@$EC2_IP:/tmp/helixona-agent-reminders.service
 scp -i $KEY_FILE -o StrictHostKeyChecking=no \
     infra/helixona-agent-posting.service ubuntu@$EC2_IP:/tmp/helixona-agent-posting.service
+scp -i $KEY_FILE -o StrictHostKeyChecking=no \
+    infra/helixona-agent-encounters.service ubuntu@$EC2_IP:/tmp/helixona-agent-encounters.service
 # The Denials bot's one-time host setup (display :103, noVNC 6084, its queue);
 # infra/ is not synced, so the script travels on its own. Run it once on the
 # host: sudo bash /opt/helixona-agent/setup_denials_host.sh
@@ -139,6 +141,7 @@ sudo mv /tmp/helixona-agent-denials.service /etc/systemd/system/helixona-agent-d
 sudo mv /tmp/helixona-agent-priority.service /etc/systemd/system/helixona-agent-priority.service
 sudo mv /tmp/helixona-agent-reminders.service /etc/systemd/system/helixona-agent-reminders.service
 sudo mv /tmp/helixona-agent-posting.service /etc/systemd/system/helixona-agent-posting.service
+sudo mv /tmp/helixona-agent-encounters.service /etc/systemd/system/helixona-agent-encounters.service
 sudo cp /tmp/helixona-unlocked-notes.service /tmp/helixona-unlocked-notes.timer \
         /tmp/helixona-unlocked-notes-weekly.service /tmp/helixona-unlocked-notes-weekly.timer /etc/systemd/system/
 sudo systemctl daemon-reload
@@ -153,6 +156,8 @@ sudo systemctl enable helixona-agent-priority
 sudo systemctl enable helixona-agent-reminders
 # Posting bot (B10): ROLE=posting bash /opt/helixona-agent/setup_denials_host.sh 106 6087 once (docs/b10_posting.md).
 sudo systemctl enable helixona-agent-posting
+# Encounters bot (B00): ROLE=encounters bash /opt/helixona-agent/setup_denials_host.sh 107 6088 once (docs/encounters.md).
+sudo systemctl enable helixona-agent-encounters
 # With the PIN at the screens' door, the old VNC password line has no use.
 if grep -qs vnc_pin_auth /etc/systemd/system/novnc*.service; then sudo sed -i '/^VNC_PASSWORD=/d' /opt/helixona-agent/.env || true; fi
 sudo systemctl restart helixona-agent
@@ -162,6 +167,7 @@ sudo systemctl restart helixona-agent-denials
 sudo systemctl restart helixona-agent-priority
 sudo systemctl restart helixona-agent-reminders
 sudo systemctl restart helixona-agent-posting
+sudo systemctl restart helixona-agent-encounters
 sudo systemctl restart helixona-dashboard
 sleep 2
 sudo systemctl status helixona-agent --no-pager
@@ -171,6 +177,7 @@ sudo systemctl status helixona-agent-denials --no-pager || true
 sudo systemctl status helixona-agent-priority --no-pager || true
 sudo systemctl status helixona-agent-reminders --no-pager || true
 sudo systemctl status helixona-agent-posting --no-pager || true
+sudo systemctl status helixona-agent-encounters --no-pager || true
 sudo systemctl status helixona-dashboard --no-pager
 echo "Deploy complete."
 ENDSSH
