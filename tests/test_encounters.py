@@ -152,6 +152,15 @@ class TheRun(unittest.TestCase):
         self.assertIn('900', res['reason'])
         self.assertNotIn('#btnClaimIPEAll', page.clicks)
 
+    def test_a_list_that_was_not_read_is_not_an_empty_list(self):
+        page = _Page([])
+        real = page.evaluate
+        page.evaluate = lambda js, arg=None: ({'found': False, 'foot': '', 'heads': [], 'rows': []} if js is enc.LIST_JS else real(js, arg))
+        res, table = _run(page, {'create': True})
+        self.assertFalse(res['ok'])
+        self.assertIn('could not be read', res['reason'])
+        self.assertNotIn('_summary', table.items)
+
     def test_nothing_waiting_nothing_pressed(self):
         page = _Page([])
         res, _ = _run(page, {'create': True})

@@ -452,12 +452,16 @@ def run_encounter_claims(aws_client, body, login, get_page, dismiss):
     _shot(page, 'list')
     if total is not None and total != len(rows):
         logger.warning(f"  ⚠️ eCW prints {total} encounter(s); {len(rows)} row(s) were read")
+    if total is None and not rows:
+        # Zero is said only when eCW says it ("No records found."): a list
+        # that could not be read must never look like an empty one.
+        return fail('list', 'the list could not be read: eCW printed neither a total nor "No records found" — see /tmp/encounters_list.png')
     waiting = total if total is not None else len(rows)
     summary = summarize(rows)
     summary['waiting'] = waiting
     listed = {'rows': rows[:KEEP_ROWS], 'read_at': _now(), 'since': since, 'until': until, 'filter': chosen,
               'total': waiting, 'rows_read': len(rows)}
-    progress('list', f"{waiting} encounter(s) with a locked note and no claim" if waiting else 'nothing waiting: no locked note without a claim')
+    progress('list', f"{waiting} encounter(s) with a locked note and no claim" if waiting else 'nothing waiting — eCW: "No records found."')
 
     result = {'ok': True, 'waiting': waiting, 'created': False}
     if not do_create:
