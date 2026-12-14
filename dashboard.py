@@ -3087,7 +3087,7 @@ window.scrollToEl = function(sel){
                 const f = window._encFilter;
                 const tile = (label, n, key, meaning) => `<div class="chk-tile${f === key && key ? ' on' : ''}" data-enc="${esc(key)}" style="border-color:${f === key && key ? 'var(--accent)' : 'var(--bdr)'}"><div class="chk-tile-n">${nf(n)}</div><div class="chk-tile-l">${esc(label)}</div>${meaning ? `<div class="chk-tile-m">${esc(meaning)}</div>` : ''}</div>`;
                 const payers = Object.entries(sm.by_payer || {}).sort((a, b) => b[1] - a[1]).slice(0, 6);
-                tiles.innerHTML = sm.run_at ? [tile('waiting for a claim', sm.waiting, '', sm.oldest ? 'service dates ' + sm.oldest + ' → ' + sm.newest : 'nothing waiting'),
+                tiles.innerHTML = sm.run_at ? [tile('waiting for a claim', sm.waiting, '', sm.oldest ? 'service dates ' + sm.oldest + ' → ' + sm.newest : Number(sm.waiting) > 0 ? 'rows not read' : 'nothing waiting'),
                     ...payers.map(([name, n]) => tile(name, n, name, ''))].join('') : '';
                 tiles.querySelectorAll('.chk-tile').forEach(el => el.addEventListener('click', () => setEncFilter(el.dataset.enc)));
             }
@@ -3096,7 +3096,7 @@ window.scrollToEl = function(sel){
                 const shown = rows.filter(r => !window._encFilter || (r.insurance || '(none)') === window._encFilter);
                 body.innerHTML = shown.length ? shown.map(r => `
                     <tr><td>${esc(r.service_date)}</td><td><strong>${esc(r.patient || '—')}</strong></td><td>${esc(r.provider || '—')}</td><td>${esc(r.resource || '—')}</td><td>${esc(r.insurance || '—')}</td></tr>`).join('')
-                    : `<tr><td colspan="5" class="empty-state">${sm.run_at ? (rows.length ? 'Nothing under this tile.' : 'Nothing is waiting: every encounter with a locked note already has a claim.') : 'Nothing read yet. Use <strong>List the locked encounters</strong>.'}</td></tr>`;
+                    : `<tr><td colspan="5" class="empty-state">${sm.run_at ? (rows.length ? 'Nothing under this tile.' : Number(sm.waiting) > 0 ? 'eCW lists ' + nf(sm.waiting) + ' encounter(s), but their rows could not be read. Nothing was changed in eCW.' : 'Nothing is waiting: every encounter with a locked note already has a claim.') : 'Nothing read yet. Use <strong>List the locked encounters</strong>.'}</td></tr>`;
             }
             const hb = document.getElementById('encounters-history');
             if (hb && hist.length) {

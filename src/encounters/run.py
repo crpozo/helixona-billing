@@ -230,26 +230,32 @@ LIST_JS = """() => {
     const col = rx => heads.findIndex(h => rx.test(h));
     const ix = {service_date: col(/^service date$/i), provider: col(/^provider$/i), resource: col(/^resource$/i),
                 patient: col(/^patient$/i), insurance: col(/insurance/i)};
-    // The grid's body may be a second table under the header table.
-    let trs = Array.from(table.querySelectorAll('tbody tr')).filter(tr => tr.querySelectorAll('td').length >= 3);
-    if (!trs.length) {
-        const all = Array.from(document.querySelectorAll('table')).filter(vis);
-        const next = all[all.indexOf(table) + 1];
-        if (next) trs = Array.from(next.querySelectorAll('tr')).filter(tr => tr.querySelectorAll('td').length >= 3);
-    }
-    const rows = [];
-    for (const tr of trs) {
-        if (!vis(tr)) continue;
-        const tds = Array.from(tr.querySelectorAll('td'));
-        const cell = i => i >= 0 && tds[i] ? clean(tds[i].innerText) : '';
-        const r = {}; for (const k in ix) r[k] = cell(ix[k]);
-        if (!/\\d{1,2}[-\\/]\\d{1,2}[-\\/]\\d{4}/.test(r.service_date)) continue;
+    // The rows are found by what they hold, not by where the header says
+    // they are: on the real screen (2026-12-14) the header table was read
+    // and no row was — the body is not laid out under it cell for cell. A
+    // row is any visible row after the header with a cell that is a date;
+    // the other columns are counted from that cell.
+    const DATE = /^\\d{1,2}[-\\/]\\d{1,2}[-\\/]\\d{4}$/;
+    const cellsOf = el => Array.from(el.querySelectorAll('td, [role="gridcell"]')).filter(c => c.closest('tr, [role="row"]') === el);
+    const after = el => !!(table.compareDocumentPosition(el) & (Node.DOCUMENT_POSITION_FOLLOWING | Node.DOCUMENT_POSITION_CONTAINED_BY));
+    const cands = Array.from(document.querySelectorAll('tr, [role="row"]'))
+        .filter(el => vis(el) && after(el) && !el.closest('thead') && !el.closest('.modal, [role="dialog"]'));
+    const rows = [], shape = [];
+    for (const tr of cands) {
+        const tds = cellsOf(tr);
+        const at = tds.findIndex(c => DATE.test(clean(c.innerText)));
+        if (shape.length < 4 && tds.length) shape.push([tds.length, at]);
+        if (at < 0) continue;
+        const off = at - (ix.service_date >= 0 ? ix.service_date : at);
+        const cell = i => i >= 0 && tds[i + off] ? clean(tds[i + off].innerText) : '';
+        const r = {service_date: clean(tds[at].innerText)};
+        for (const k of ['provider', 'resource', 'patient', 'insurance']) r[k] = cell(ix[k]);
         // The tick eCW draws at the left of some rows. What it means was not
         // known in the call; it is kept as seen.
-        r.ticked = !!tr.querySelector('td:nth-child(-n+3) .fa-check, td:nth-child(-n+3) .glyphicon-ok, td:nth-child(-n+3) [class*="check"]:not(input)');
+        r.ticked = tds.slice(0, at).some(c => !!c.querySelector('.fa-check, .glyphicon-ok, [class*="check"]:not(input)'));
         rows.push(r);
     }
-    return {found: true, foot, pageNo, pages, heads, rows};
+    return {found: true, foot, pageNo, pages, heads, rows, shape};
 }""" % _VIS
 
 NEXT_JS = """() => {
@@ -337,6 +343,15 @@ def read_list(page):
         if n == 1:
             total = parse_total(got.get('foot'))
             logger.info(f"  list: columns {got.get('heads')} · eCW says: {got.get('foot') or '(no total printed)'}")
+        if n == 1 and total and not got.get('rows'):
+            # eCW printed a total before the rows were on the screen.
+            for _ in range(4):
+                time.sleep(2)
+                got = page.evaluate(LIST_JS) or {}
+                if got.get('rows'):
+                    break
+            if not got.get('rows'):
+                logger.warning(f"  ⚠️ no row could be read; the screen's rows as [cells, date cell]: {got.get('shape')}")
         here = got.get('rows', [])
         # Two visits of one patient to one resource on one day are two equal
         # rows, so rows are never de-duplicated; a Next that did not turn the
@@ -457,17 +472,23 @@ def run_encounter_claims(aws_client, body, login, get_page, dismiss):
         # that could not be read must never look like an empty one.
         return fail('list', 'the list could not be read: eCW printed neither a total nor "No records found" — see /tmp/encounters_list.png')
     waiting = total if total is not None else len(rows)
+    # Every listed encounter must have been read before a claim is created
+    # for it: what is converted is then on record, row by row.
+    all_read = len(rows) == waiting
     summary = summarize(rows)
     summary['waiting'] = waiting
     listed = {'rows': rows[:KEEP_ROWS], 'read_at': _now(), 'since': since, 'until': until, 'filter': chosen,
               'total': waiting, 'rows_read': len(rows)}
-    progress('list', f"{waiting} encounter(s) with a locked note and no claim" if waiting else 'nothing waiting — eCW: "No records found."')
+    progress('list', (f"{waiting} encounter(s) with a locked note and no claim"
+                      + ('' if all_read else f" · ⚠️ only {len(rows)} row(s) could be read")) if waiting else 'nothing waiting — eCW: "No records found."')
 
     result = {'ok': True, 'waiting': waiting, 'created': False}
     if not do_create:
         progress('claims', 'not asked to create (list only) — nothing was written in eCW')
     elif not waiting:
         progress('claims', 'nothing to convert')
+    elif not all_read:
+        result = fail('claims', f'eCW lists {waiting} encounter(s) and {len(rows)} row(s) were read: not converted')
     elif waiting > ceiling:
         result = fail('claims', f'{waiting} encounters are waiting, more than {ceiling}: not converted — a person looks first '
                                 f'(raise max_encounters to go ahead)')

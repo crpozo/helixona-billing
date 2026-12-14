@@ -146,7 +146,7 @@ class TheRun(unittest.TestCase):
         self.assertEqual(page.clicks, [])
 
     def test_too_many_waiting_is_for_a_person(self):
-        page = _Page(ROWS, total=900)
+        page = _Page(ROWS * 300)
         res, _ = _run(page, {'create': True})
         self.assertFalse(res['ok'])
         self.assertIn('900', res['reason'])
@@ -160,6 +160,15 @@ class TheRun(unittest.TestCase):
         self.assertFalse(res['ok'])
         self.assertIn('could not be read', res['reason'])
         self.assertNotIn('_summary', table.items)
+
+    def test_rows_that_were_not_all_read_are_not_converted(self):
+        # 2026-12-14: eCW printed "Total Encounters:4" and no row was read.
+        page = _Page([], total=4)
+        res, table = _run(page, {'create': True})
+        self.assertFalse(res['ok'])
+        self.assertIn('not converted', res['reason'])
+        self.assertNotIn('#btnClaimIPEAll', page.clicks)
+        self.assertEqual(table.items['_summary']['waiting'], 4)
 
     def test_nothing_waiting_nothing_pressed(self):
         page = _Page([])
