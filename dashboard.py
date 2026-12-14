@@ -570,6 +570,9 @@ tr.processing-row{background:rgba(59,130,246,.10) !important;animation:rowPulse 
 .hero-progress{position:relative;height:8px;background:var(--card2);border-radius:4px;overflow:hidden}
 .hero-progress-fill{height:100%;background:linear-gradient(90deg,var(--accent),var(--success));border-radius:4px;transition:width .5s ease;box-shadow:0 0 18px var(--accent-glow)}
 .date-filter{display:flex;align-items:center;gap:8px;margin:0 0 14px;position:relative;flex-wrap:wrap}
+.date-filter[hidden]{display:none}
+.hero-loading .hero-num,.hero-loading #hero-total,.hero-loading #hero-pct,.hero-loading #hero-remaining{opacity:.35;animation:heroPulse 1s ease-in-out infinite}
+@keyframes heroPulse{50%{opacity:.12}}
 .date-filter label{font-size:11px;color:var(--text-muted);font-weight:600;text-transform:uppercase;letter-spacing:.4px}
 .date-filter select,.date-filter input[type=date]{background:var(--card2);border:1px solid var(--bdr2);border-radius:8px;color:var(--text-primary);font-size:12px;padding:6px 9px;font-family:'Inter';color-scheme:dark}
 .date-filter input[type=date]:focus,.date-filter select:focus{outline:none;border-color:var(--accent)}
@@ -2015,10 +2018,25 @@ window.scrollToEl = function(sel){
             const ic = menu.querySelector('.icbtn'); if (ic) ic.textContent = '↻ Refresh the data';
         })();
 
+        function heroLoading() {
+            const hero = document.getElementById('hero-submissions'), num = document.getElementById('hero-submitted');
+            if (!hero || !num) return;
+            for (const id of ['hero-submitted', 'hero-total', 'hero-pct', 'hero-remaining']) { const el = document.getElementById(id); if (el) el.textContent = '…'; }
+            const fill = document.getElementById('hero-progress-fill'); if (fill) fill.style.width = '0%';
+            hero.classList.add('hero-loading');
+            if (!window._heroWatch) {
+                // Whichever tab writes the number next ends the loading state.
+                window._heroWatch = new MutationObserver(() => { if (num.textContent.trim() !== '…') hero.classList.remove('hero-loading'); });
+                window._heroWatch.observe(num, {childList: true, characterData: true, subtree: true});
+            }
+        }
         function setActiveBot(bot) {
             if (!(bot in BOT_NOVNC)) bot = 'submissions';
             window.activeBot = bot;
             renderShell(bot);
+            // Until this tab's own numbers arrive the headline says "loading":
+            // it used to keep showing the previous tab's figures.
+            heroLoading();
             // Each bot runs on its own X display behind its own noVNC port —
             // pointing every tab at 6080 would show the submissions bot's
             // screen while claiming to show another's.
