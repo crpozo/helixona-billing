@@ -10,6 +10,7 @@ over the network — instead of re-rendering what was already loaded.
 import gzip
 import json
 import os
+import re
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -194,6 +195,25 @@ class BigResponsesAreCompressed(unittest.TestCase):
     def test_other_types_are_left_alone(self):
         out = self._run('a,b\n' * 5000, mimetype='text/csv')
         self.assertNotIn('Content-Encoding', out.headers)
+
+
+
+class EveryTableSortsAndSearches(unittest.TestCase):
+    """2026-12-15: "the columns must be clickable and sort asc and desc …
+    add a search too". One piece of code for all the tables, working on the
+    rows as drawn, put back after each refresh."""
+
+    def test_each_table_is_named_and_reminders_keeps_its_own(self):
+        src = _src()
+        names = re.search(r"const SMART_TABLES = \[(.*?)\];", src).group(1)
+        for body in ('claims-body', 'checks-body', 'post-body', 'bank-body', 'denials-body', 'priority-body', 'encounters-body'):
+            self.assertIn(f"'{body}'", names)
+            self.assertIn(f'<tbody id="{body}">', src)
+        self.assertNotIn('reminders-body', names)
+        self.assertIn("st.dir = st.col === i ? -st.dir : 1;", src, 'a second click turns the order round')
+        self.assertIn("st.watch = new MutationObserver(", src, 'the order survives a redraw')
+        self.assertIn("box.placeholder = 'Search this table…';", src)
+        self.assertIn('tbody tr[hidden]{display:none}', src)
 
 
 if __name__ == '__main__':

@@ -738,6 +738,10 @@ tbody tr:last-child td{border-bottom:none}
 .tbl-chip:hover,.tbl-chip.on{border-color:var(--accent);color:var(--accent)}
 .tbl-count{margin-left:auto;font-size:11px;color:var(--text-muted)}
 th.sortable{cursor:pointer;user-select:none;white-space:nowrap}
+.tbl-tools.auto{margin:0 6px 10px;justify-content:flex-start}
+.tbl-tools.auto .tbl-count{margin-left:4px}
+tbody tr[hidden]{display:none}
+tr.tbl-nomatch td{text-align:center;color:var(--text-muted);padding:22px;font-size:13px}
 th.sortable:hover{color:var(--text-primary)}
 th.sortable .arr{display:inline-block;width:10px;margin-left:4px;color:var(--accent)}
 .draft-back[hidden]{display:none}
@@ -3116,6 +3120,94 @@ window.scrollToEl = function(sel){
                 renderEncounters();
             } catch (e) { console.warn('encounters', e); }
         }
+
+        // ── Every table: click a column to sort (again: the other way), and a
+        // search box above it. Done on the rows as drawn, so it works for all
+        // the tables alike and survives each refresh: the table is redrawn
+        // every few seconds and the order and the search are put back.
+        // Reminders has its own (it also sorts what it exports).
+        const SMART_TABLES = ['claims-body', 'checks-body', 'post-body', 'bank-body', 'denials-body', 'priority-body', 'encounters-body', 'encounters-history'];
+        const NO_SEARCH = ['encounters-history'];
+        window._tbl = {};
+        function cellKey(td) {
+            const raw = (td ? td.innerText : '').trim();
+            const first = raw.split(String.fromCharCode(10))[0].trim();
+            let m = first.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})/);
+            if (m) return [1, Number(m[3]) * 10000 + Number(m[1]) * 100 + Number(m[2])];
+            m = first.match(/^(\d{4})-(\d{2})-(\d{2})/);
+            if (m) return [1, Number(m[1]) * 10000 + Number(m[2]) * 100 + Number(m[3])];
+            const num = first.replace(/[$,%\s]/g, '').replace(/^\((.*)\)$/, '-$1');
+            if (num !== '' && /^-?\d*\.?\d+$/.test(num)) return [1, parseFloat(num)];
+            m = first.match(/^P([1-9])(?![0-9A-Za-z])/);                        // P1 … P4
+            if (m) return [1, Number(m[1])];
+            m = first.match(/^-?[\d,]*\.?\d+/);                 // "34 days"
+            if (m && /^[\d$(-]/.test(first)) return [1, parseFloat(m[0].replace(/,/g, ''))];
+            return [raw === '' || raw === '—' ? 3 : 2, raw.toLowerCase()];
+        }
+        function applyTable(id) {
+            const body = document.getElementById(id), st = window._tbl[id];
+            if (!body || !st) return;
+            // Its own reordering is not a redraw: the watch is off while it works.
+            if (st.watch) st.watch.disconnect();
+            try {
+                body.querySelectorAll('tr.tbl-nomatch').forEach(tr => tr.remove());
+                const rows = Array.from(body.rows).filter(tr => !tr.querySelector('.empty-state'));
+                if (st.col != null && rows.length > 1) {
+                    const keyed = rows.map((tr, i) => [cellKey(tr.cells[st.col]), i, tr]);
+                    keyed.sort((a, b) => {
+                        // Blanks stay last whichever way the column goes.
+                        if (a[0][0] !== b[0][0]) return (a[0][0] === 3 || b[0][0] === 3) ? a[0][0] - b[0][0] : (a[0][0] - b[0][0]) * st.dir;
+                        if (a[0][1] < b[0][1]) return -st.dir;
+                        if (a[0][1] > b[0][1]) return st.dir;
+                        return a[1] - b[1];
+                    });
+                    for (const k of keyed) body.appendChild(k[2]);
+                }
+                const q = (st.q || '').trim().toLowerCase();
+                let shown = 0;
+                for (const tr of rows) { const hit = !q || tr.textContent.toLowerCase().includes(q); tr.hidden = !hit; if (hit) shown++; }
+                if (q && rows.length && !shown) {
+                    const tr = document.createElement('tr'); tr.className = 'tbl-nomatch';
+                    const td = document.createElement('td'); td.colSpan = 20; td.textContent = 'No row matches “' + st.q.trim() + '”.';
+                    tr.appendChild(td); body.appendChild(tr);
+                }
+                if (st.count) st.count.textContent = q ? shown + ' of ' + rows.length : '';
+                const head = body.closest('table').tHead;
+                if (head) Array.from(head.rows[head.rows.length - 1].cells).forEach((th, i) => {
+                    const arr = th.querySelector('.arr'); if (arr) arr.textContent = st.col === i ? (st.dir > 0 ? '▲' : '▼') : '';
+                    if (st.col === i) th.setAttribute('aria-sort', st.dir > 0 ? 'ascending' : 'descending'); else th.removeAttribute('aria-sort');
+                });
+            } finally { if (st.watch) st.watch.observe(body, {childList: true}); }
+        }
+        function smartTable(id) {
+            const body = document.getElementById(id);
+            if (!body || window._tbl[id]) return;
+            const table = body.closest('table'), head = table && table.tHead;
+            if (!head) return;
+            const st = window._tbl[id] = {col: null, dir: 1, q: ''};
+            Array.from(head.rows[head.rows.length - 1].cells).forEach((th, i) => {
+                if (!th.textContent.trim()) return;
+                th.classList.add('sortable'); th.title = 'Sort by this column';
+                th.tabIndex = 0; th.setAttribute('role', 'button');
+                const arr = document.createElement('span'); arr.className = 'arr'; th.appendChild(arr);
+                const go = () => { st.dir = st.col === i ? -st.dir : 1; st.col = i; applyTable(id); };
+                th.addEventListener('click', go);
+                th.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); go(); } });
+            });
+            if (!NO_SEARCH.includes(id)) {
+                const tools = document.createElement('div'); tools.className = 'tbl-tools auto';
+                const box = document.createElement('input'); box.type = 'search'; box.placeholder = 'Search this table…';
+                box.setAttribute('aria-label', 'Search this table');
+                const count = document.createElement('span'); count.className = 'tbl-count';
+                box.addEventListener('input', () => { st.q = box.value; applyTable(id); });
+                tools.appendChild(box); tools.appendChild(count); st.count = count;
+                const wrap = table.closest('.claims-table-wrap') || table;
+                wrap.parentNode.insertBefore(tools, wrap);
+            }
+            st.watch = new MutationObserver(() => { if (st.col != null || st.q) applyTable(id); });
+            st.watch.observe(body, {childList: true});
+        }
+        document.addEventListener('DOMContentLoaded', () => { for (const id of SMART_TABLES) { try { smartTable(id); } catch (e) { console.warn('table', id, e); } } });
 
         async function loadChecks() {
             try {
