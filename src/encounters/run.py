@@ -231,29 +231,59 @@ LIST_JS = """() => {
     const ix = {service_date: col(/^service date$/i), provider: col(/^provider$/i), resource: col(/^resource$/i),
                 patient: col(/^patient$/i), insurance: col(/insurance/i)};
     // The rows are found by what they hold, not by where the header says
-    // they are: on the real screen (2026-12-14) the header table was read
-    // and no row was — the body is not laid out under it cell for cell. A
-    // row is any visible row after the header with a cell that is a date;
-    // the other columns are counted from that cell.
+    // they are. Twice on the real screen (2026-12-14, 2026-12-15) eCW
+    // printed a total and no row was read: first because the body is not
+    // laid out under the header cell for cell, then because the rows are
+    // not where the header table is in the page. So: every visible element
+    // whose whole text is a date is a row's Service Date; its row is the
+    // <tr> (or grid row) around it, or failing that the nearest ancestor
+    // with four or more cells; the other columns are counted from the date.
     const DATE = /^\\d{1,2}[-\\/]\\d{1,2}[-\\/]\\d{4}$/;
-    const cellsOf = el => Array.from(el.querySelectorAll('td, [role="gridcell"]')).filter(c => c.closest('tr, [role="row"]') === el);
-    const after = el => !!(table.compareDocumentPosition(el) & (Node.DOCUMENT_POSITION_FOLLOWING | Node.DOCUMENT_POSITION_CONTAINED_BY));
-    const cands = Array.from(document.querySelectorAll('tr, [role="row"]'))
-        .filter(el => vis(el) && after(el) && !el.closest('thead') && !el.closest('.modal, [role="dialog"]'));
-    const rows = [], shape = [];
-    for (const tr of cands) {
-        const tds = cellsOf(tr);
-        const at = tds.findIndex(c => DATE.test(clean(c.innerText)));
-        if (shape.length < 4 && tds.length) shape.push([tds.length, at]);
+    const isDate = el => DATE.test(clean(el.innerText));
+    const skip = el => !!el.closest('thead, .modal, [role="dialog"], select, option, script, style');
+    const leaves = Array.from(document.querySelectorAll('td, div, span, li, a, label, p, b, strong, font'))
+        .filter(el => vis(el) && !skip(el) && isDate(el) && !Array.from(el.children).some(isDate));
+    const kids = el => Array.from(el.children).filter(vis);
+    const rowOf = leaf => {
+        const tr = leaf.closest('tr, [role="row"]');
+        if (tr) {
+            const cells = Array.from(tr.querySelectorAll('td, [role="gridcell"]')).filter(c => c.closest('tr, [role="row"]') === tr);
+            if (cells.length >= 4) return [tr, cells];
+        }
+        for (let cur = leaf; cur.parentElement && cur.parentElement !== document.body; cur = cur.parentElement) {
+            const cells = kids(cur.parentElement);
+            if (cells.length >= 4) return [cur.parentElement, cells];
+        }
+        return null;
+    };
+    const mask = t => clean(t).slice(0, 14).replace(/[A-Za-z]/g, 'a').replace(/\\d/g, '9');
+    const path = el => { const out = []; for (let c = el, n = 0; c && n < 6; c = c.parentElement, n++) out.push(c.tagName.toLowerCase() + (c.getAttribute('role') ? '[' + c.getAttribute('role') + ']' : '') + ':' + c.children.length); return out.join(' < '); };
+    const rows = [], seen = new Set();
+    const shape = {dates: leaves.length, first: leaves[0] ? path(leaves[0]) : '', rows: []};
+    for (const leaf of leaves) {
+        const got = rowOf(leaf);
+        if (!got || seen.has(got[0])) continue;
+        seen.add(got[0]);
+        const tds = got[1];
+        const at = tds.findIndex(c => c === leaf || c.contains(leaf));
+        if (shape.rows.length < 3) shape.rows.push([tds.length, at]);
         if (at < 0) continue;
         const off = at - (ix.service_date >= 0 ? ix.service_date : at);
         const cell = i => i >= 0 && tds[i + off] ? clean(tds[i + off].innerText) : '';
-        const r = {service_date: clean(tds[at].innerText)};
+        const r = {service_date: clean(leaf.innerText)};
         for (const k of ['provider', 'resource', 'patient', 'insurance']) r[k] = cell(ix[k]);
         // The tick eCW draws at the left of some rows. What it means was not
         // known in the call; it is kept as seen.
         r.ticked = tds.slice(0, at).some(c => !!c.querySelector('.fa-check, .glyphicon-ok, [class*="check"]:not(input)'));
         rows.push(r);
+    }
+    if (!rows.length) {
+        // Nothing read: what the screen's rows look like, letters and digits
+        // masked, so the next fix does not need a second guess.
+        const trs = Array.from(document.querySelectorAll('tr, [role="row"]')).filter(el => vis(el) && !el.closest('thead'));
+        shape.trs = trs.length;
+        shape.sample = trs.slice(0, 3).map(tr => Array.from(tr.children).slice(0, 9).map(c => mask(c.innerText)));
+        shape.frames = window.frames.length;
     }
     return {found: true, foot, pageNo, pages, heads, rows, shape};
 }""" % _VIS
@@ -351,7 +381,7 @@ def read_list(page):
                 if got.get('rows'):
                     break
             if not got.get('rows'):
-                logger.warning(f"  ⚠️ no row could be read; the screen's rows as [cells, date cell]: {got.get('shape')}")
+                logger.warning(f"  ⚠️ no row could be read; what the screen holds (text masked): {got.get('shape')}")
         here = got.get('rows', [])
         # Two visits of one patient to one resource on one day are two equal
         # rows, so rows are never de-duplicated; a Next that did not turn the
