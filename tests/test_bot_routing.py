@@ -14,7 +14,7 @@ from src.aws.clients import QUEUE_BY_ROLE, ROLE_ENV_VAR
 from src.config import Settings
 from src.ecw.browser import profile_dir_for
 
-ROLES = ('submissions', 'resubmissions', 'eob', 'denials', 'priority', 'reminders', 'posting', 'encounters')
+ROLES = ('submissions', 'resubmissions', 'eob', 'denials', 'priority', 'reminders', 'posting', 'encounters', 'claimlogs')
 
 QUEUES = dict(
     sqs_queue_url='https://sqs/helixona-agent-tasks',
@@ -25,6 +25,7 @@ QUEUES = dict(
     sqs_queue_url_reminders='https://sqs/helixona-agent-tasks-reminders',
     sqs_queue_url_posting='https://sqs/helixona-agent-tasks-posting',
     sqs_queue_url_encounters='https://sqs/helixona-agent-tasks-encounters',
+    sqs_queue_url_claimlogs='https://sqs/helixona-agent-tasks-claimlogs',
 )
 
 
@@ -122,8 +123,16 @@ class DashboardAgreesWithTheAgent(unittest.TestCase):
 
     def test_each_bot_has_a_distinct_service_and_novnc_port(self):
         import dashboard
-        services = [b['service'] for b in dashboard.BOT_ROUTING.values()]
-        ports = [b['novnc_port'] for b in dashboard.BOT_ROUTING.values()]
+        # A tab whose tasks run on another bot until its own is installed
+        # (Submission on Priority) shows that bot's unit and screen.
+        own = [b for k, b in dashboard.BOT_ROUTING.items() if b.get('runs_as', k) == k]
+        services = [b['service'] for b in own]
+        ports = [b['novnc_port'] for b in own]
+        for k, b in dashboard.BOT_ROUTING.items():
+            host = b.get('runs_as', k)
+            if host != k:
+                self.assertEqual((b['service'], b['novnc_port'], b['queue_url']),
+                                 tuple(dashboard.BOT_ROUTING[host][x] for x in ('service', 'novnc_port', 'queue_url')))
         self.assertEqual(len(set(services)), len(services), services)
         self.assertEqual(len(set(ports)), len(ports), ports)
 
@@ -203,7 +212,7 @@ class StoppingOneBot(unittest.TestCase):
         src = open(os.path.join(here, 'dashboard.py'), encoding='utf-8').read()
         self.assertNotIn("'chromium.*helixona'", src)
         self.assertNotIn("'chrome.*user-data-dir.*browser-profile'", src)
-        self.assertIn("'user-data-dir=' + profile_dir_for(bot) + '( |$)'", src)
+        self.assertIn("'user-data-dir=' + profile_dir_for(BOT_ROUTING.get(bot, {}).get('runs_as', bot)) + '( |$)'", src)
         # Intake's profile name is the start of every other one: the pattern must end at the name.
         pat = 'user-data-dir=/opt/helixona-agent/browser-profile( |$)'
         self.assertTrue(re.search(pat, 'chrome --user-data-dir=/opt/helixona-agent/browser-profile --x'))

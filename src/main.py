@@ -3124,6 +3124,12 @@ REMINDER_TASKS = {'patient_check_reminders'}
 # them. It never submits, and it does nothing else: fenced both ways.
 ENCOUNTER_TASKS = {'encounter_claims'}
 
+# The claim-logs reader (B02, 2026-12): eCW's claims and their Billing Logs
+# into helixona-claim-ledger. Read-only. Its own bot does nothing else; until
+# that bot is installed on the host the task may run on another read-only
+# bot (the Submission tab sends it to Priority), so the fence is one way.
+CLAIMLOGS_TASKS = {'claim_logs_sync'}
+
 
 def process_message(message: dict, aws_client: AWSClient):
     body = json.loads(message.get('Body', '{}'))
@@ -3164,6 +3170,9 @@ def process_message(message: dict, aws_client: AWSClient):
         return
     if _settings.bot_role != 'encounters' and task_type in ENCOUNTER_TASKS:
         logger.warning(f"BOT_ROLE={_settings.bot_role} refused task_type={task_type}")
+        return
+    if _settings.bot_role == 'claimlogs' and task_type not in CLAIMLOGS_TASKS:
+        logger.warning(f"BOT_ROLE=claimlogs refused task_type={task_type}")
         return
 
     # ──────────────────────────────────────
@@ -11694,6 +11703,30 @@ def process_message(message: dict, aws_client: AWSClient):
                               open_claim=_open_claim_popup_via_lookup, close_claim=_close_claim_popup)
         except Exception as e:
             logger.error(f"Denials review failed: {e}")
+        finally:
+            if holder.get('manager'):
+                holder['manager'].stop()
+
+    elif task_type == 'claim_logs_sync':
+        # The claim-logs reader: the list of claims and each claim's Billing
+        # Logs (Claim Status, Claim Submission) into helixona-claim-ledger,
+        # which the Submission tab reads (src/claimlogs, docs/b02). Read-only:
+        # search filters, the log viewer's radios and pager, the viewer's ✕
+        # and Cancel on the claim.
+        logger.info("═══ Claim logs — claims and their Billing Logs, read-only ═══")
+        from src.claimlogs.run import run_claim_logs_sync
+        holder = {}
+
+        def get_page():
+            if not holder.get('manager'):
+                holder['manager'] = BrowserManager().start(proxy_config=None)
+            return holder['manager'].new_page()
+
+        try:
+            run_claim_logs_sync(aws_client, body, login=_perform_ecw_login, get_page=get_page,
+                                open_claim=_open_claim_popup_via_lookup, close_claim=_close_claim_popup)
+        except Exception as e:
+            logger.error(f"Claim logs run failed: {e}")
         finally:
             if holder.get('manager'):
                 holder['manager'].stop()
