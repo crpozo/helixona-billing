@@ -1344,6 +1344,7 @@ body.rail-open .main > .task-panel{transform:none;box-shadow:-18px 0 50px rgba(3
                 <option value="claim_denials" data-bot="denials">🚫 Review denied claims: eCW reasons + SOP action</option>
               </optgroup>
               <optgroup label="🎯 Priority" data-bot="priority">
+                <option value="submission_probe" data-bot="priority">🔎 B02 probe: Claims and Billing Logs on a few claims (reads only)</option>
                 <option value="claim_priority" data-bot="priority">🎯 Prioritize open claims: aging P1–P4, overdue by SLA</option>
               </optgroup>
               <optgroup label="💌 Reminders" data-bot="reminders">
@@ -1629,6 +1630,12 @@ window.scrollToEl = function(sel){
                 limit_claims: 0,
                 reasons: true,
                 redo: false
+            }, null, 2),
+            submission_probe: JSON.stringify({
+                since: "07/01/2025",
+                claims: ["65"],
+                extra: 3,
+                note: "B02 phase 0. Reads only: lists every Claim Status option, the Balance filter, and on each claim opens Billing Logs (Claim Status, Claim Submission) and closes with Cancel. The answers are in the log, on lines that start with B02-PROBE."
             }, null, 2),
             claim_priority: JSON.stringify({
                 since: "07/01/2025",
@@ -4132,7 +4139,7 @@ window.scrollToEl = function(sel){
         // away, so each tab carries a dot (amber = running, green = finished,
         // red = finished with errors), the Run panel says it in one line, and
         // a small notice appears when a run ends and closes by itself.
-        const TASK_NAMES = { encounter_claims: 'Encounters to claims', b10_daily: 'Daily run', eob_post: 'Payment entry', check_reconcile: 'Check reconciliation',
+        const TASK_NAMES = { submission_probe: 'B02 probe', encounter_claims: 'Encounters to claims', b10_daily: 'Daily run', eob_post: 'Payment entry', check_reconcile: 'Check reconciliation',
             check_test_one: 'Test of one check', claim_denials: 'Denials review', claim_priority: 'Prioritization',
             patient_check_reminders: 'Reminders', bs_missing_docs: 'Get documentation', blueshield_submissions: 'Upload to Blue Shield',
             ecw_status_update: 'eCW status update' };

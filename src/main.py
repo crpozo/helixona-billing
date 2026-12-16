@@ -11698,6 +11698,29 @@ def process_message(message: dict, aws_client: AWSClient):
             if holder.get('manager'):
                 holder['manager'].stop()
 
+    elif task_type == 'submission_probe':
+        # B02, phase 0: what the Claims screen and a claim's Billing Logs
+        # look like, on a handful of claims (src/submission/probe.py,
+        # docs/b02). Read-only: search filters, the log viewer's own radios
+        # and tabs, and Cancel on the claim. Answers go to the log.
+        logger.info("═══ B02 probe — Claims and Billing Logs, read-only ═══")
+        from src.submission.probe import run_submission_probe
+        holder = {}
+
+        def get_page():
+            if not holder.get('manager'):
+                holder['manager'] = BrowserManager().start(proxy_config=None)
+            return holder['manager'].new_page()
+
+        try:
+            run_submission_probe(aws_client, body, login=_perform_ecw_login, get_page=get_page,
+                                 open_claim=_open_claim_popup_via_lookup, close_claim=_close_claim_popup)
+        except Exception as e:
+            logger.error(f"B02 probe failed: {e}")
+        finally:
+            if holder.get('manager'):
+                holder['manager'].stop()
+
     elif task_type == 'claim_priority':
         # Priority: every open claim (All Claims · Balance > 0) dated by its
         # Billing Logs or follow-up notes, aged into P1–P4 and flagged
