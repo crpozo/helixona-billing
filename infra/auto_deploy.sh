@@ -87,17 +87,21 @@ case "$(stat -c '%a' "$LIVE")" in *5|*7) ;; *) chmod 755 "$LIVE";; esac
 # The dashboard's user owns the tree, as the deploy from a laptop leaves it.
 OWNER=${OWNER:-$($SYSTEMCTL show -p User --value helixona-dashboard 2>/dev/null || true)}
 [ -n "${OWNER:-}" ] && id "$OWNER" >/dev/null 2>&1 && chown -R "$OWNER": "$LIVE" --no-dereference 2>/dev/null || true
-for f in setup_denials_host.sh vnc_use_pin.sh auto_deploy.sh; do [ -f "$stage/infra/$f" ] && cp "$stage/infra/$f" "$LIVE/$f"; done
+for f in setup_denials_host.sh vnc_use_pin.sh auto_deploy.sh push_checks_to_dashboard.py; do [ -f "$stage/infra/$f" ] && cp "$stage/infra/$f" "$LIVE/$f"; done
 for u in helixona-agent-eob helixona-agent-denials helixona-agent-priority helixona-agent-reminders helixona-agent-posting helixona-agent-encounters \
-         helixona-unlocked-notes helixona-unlocked-notes-weekly helixona-check-reconcile-weekly helixona-autodeploy; do
+         helixona-unlocked-notes helixona-unlocked-notes-weekly helixona-check-reconcile-weekly helixona-checks-to-dashboard helixona-autodeploy; do
   [ -f "$stage/infra/$u.service" ] && cp "$stage/infra/$u.service" "$UNITS/$u.service"
   [ -f "$stage/infra/$u.timer" ] && cp "$stage/infra/$u.timer" "$UNITS/$u.timer"
 done
 # With the PIN at the screens' door, the old VNC password line has no use.
 if grep -qs vnc_pin_auth "$UNITS"/novnc*.service; then sed -i '/^VNC_PASSWORD=/d' "$LIVE/.env" 2>/dev/null || true; fi
 $SYSTEMCTL daemon-reload
-# The weekly check reconciliation (Sundays 6 pm California): a timer that is new on this host is switched on once.
-$SYSTEMCTL is-enabled --quiet helixona-check-reconcile-weekly.timer 2>/dev/null || $SYSTEMCTL enable --now helixona-check-reconcile-weekly.timer || say "⚠️ could not switch on the weekly check reconciliation timer"
+# Timers that are new on this host are switched on once: the weekly check reconciliation (Sundays 6 pm California)
+# and the daily hand-over of its result to the company dashboard.
+for t in helixona-check-reconcile-weekly helixona-checks-to-dashboard; do
+  [ -f "$UNITS/$t.timer" ] || continue
+  $SYSTEMCTL is-enabled --quiet "$t.timer" 2>/dev/null || $SYSTEMCTL enable --now "$t.timer" || say "⚠️ could not switch on $t.timer"
+done
 for s in helixona-agent helixona-agent-resub helixona-agent-eob helixona-agent-denials helixona-agent-priority \
          helixona-agent-reminders helixona-agent-posting helixona-agent-encounters helixona-dashboard; do
   $SYSTEMCTL restart "$s" || say "⚠️ could not restart $s"

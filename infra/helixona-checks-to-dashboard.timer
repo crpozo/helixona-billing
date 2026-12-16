@@ -1,0 +1,9 @@
+[Unit]
+Description=Check reconciliation to the company dashboard, every day at 4:30 am California time (before its 5:00 am refresh)
+
+[Timer]
+OnCalendar=*-*-* 04:30:00 America/Los_Angeles
+Persistent=true
+
+[Install]
+WantedBy=timers.target

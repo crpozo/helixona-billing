@@ -1,0 +1,7 @@
+[Unit]
+Description=Helixona — hand the latest check reconciliation to the company dashboard
+After=network-online.target helixona-dashboard.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/helixona-agent/venv/bin/python /opt/helixona-agent/push_checks_to_dashboard.py
