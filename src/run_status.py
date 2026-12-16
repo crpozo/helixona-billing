@@ -35,6 +35,8 @@ def describe(body):
         bits.append('real post' if body.get('post') else 'dry run')
     if task == 'patient_check_reminders':
         bits.append('test' if (body.get('ohmd_test') or body.get('test_to')) else 'send' if body.get('send') else 'drafts only')
+    if task == 'claim_logs_sync':
+        bits.append('named claims' if body.get('claims') else 'full pass' if body.get('full') else 'new and changed')
     if task == 'claim_priority' and body.get('create_claims'):
         bits.append('creating claims')
     if body.get('limit') or body.get('limit_checks') or body.get('check_eft') or body.get('claim_id'):

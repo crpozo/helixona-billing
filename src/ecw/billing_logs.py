@@ -1,0 +1,372 @@
+"""
+A claim's Billing Logs, read: one Log Type at a time, every page, each row
+once (docs/b02, sections 3 and 14). Shared by the claim-logs reader; the
+claim window is already open when these are called.
+
+What the probes of 2026-12-16 found, and this module is built on:
+  - "Billing Logs" is a button of the claim's Follow up panel; it opens a
+    window (div.modal.fade.bluetheme) on the Claim tab, Logs Generated = All.
+  - Log Type is a group of radios. Not every claim has every one: claims 2
+    and 4 had no "Claim Submission". A radio that is not there means an
+    empty list — the rows on screen then belong to the radio before.
+  - The rows are Angular rows ("obj in listclaimBillingLogs"); each scope
+    object carries LogType, logDate, LogTime, UserName, desc. The data is
+    taken from the scope; the Date/Time cell gives the time as eCW prints
+    it ("MM-DD-YYYY HH:MM:SS").
+  - "No. of Results" goes up to 30; the pager says "Total Counts : N".
+
+Read-only. Clicked here: the Billing Logs button, a Log Type radio, Next,
+and the window's own ✕ — each looked for inside the logs window only.
+NEVER_PRESS names what the claim window offers that saves or changes the
+claim; nothing here asks for them.
+"""
+import time
+
+from src.eob.post import _js
+from src.utils.logger import get_logger
+
+logger = get_logger(__name__)
+
+CLAIM_STATUS = 'Claim Status'
+CLAIM_SUBMISSION = 'Claim Submission'
+# The claim window's buttons that save or change the claim. Never pressed.
+NEVER_PRESS = ('OK', 'Ready to Submit (F6)', 'Set Status to HCFA (F7)', 'Set Claim to Electronic (F8)')
+# Every label this module clicks.
+MAY_CLICK = ('Billing Logs', CLAIM_STATUS, CLAIM_SUBMISSION, 'Next')
+MAX_LOG_PAGES = 60
+
+COMMON = r"""
+    const MODALISH = '.modal, .modal-dialog, .modal-content, [role="dialog"], .ui-dialog, .popup, div[class*="modal"]';
+    // The whole logs window: from the smallest box that holds "Log Type"
+    // outward, never as far as the claim window (its F6 button) or the
+    // claims list. Its body alone holds neither its pager nor its ✕.
+    const foreign = el => !!el.querySelector('tr[ng-repeat*="lstClaimReport"]')
+        || Array.from(el.querySelectorAll('button, input[type="button"]')).some(b => /\(F6\)/.test(txt(b)));
+    const logsWindow = () => {
+        const cands = Array.from(document.querySelectorAll(MODALISH)).filter(el => vis(el) && /log\s*type/i.test(el.innerText || '') && !foreign(el));
+        cands.sort((a, b) => (a.innerText || '').length - (b.innerText || '').length);
+        let el = cands[0] || null;
+        if (!el) return null;
+        let best = el;
+        for (let hop = 0; hop < 8; hop++) {
+            const up = el.parentElement;
+            if (!up || up === document.body || up === document.documentElement || foreign(up)) break;
+            el = up;
+            if (el.matches(MODALISH)) best = el;
+        }
+        return best;
+    };
+    const DT = /^\d{2}-\d{2}-\d{4} \d{2}:\d{2}:\d{2}$/;
+    const radioName = r => { const lab = r.closest('label'); let name = lab ? txt(lab) : '';
+        if (!name) { let n = r.nextSibling; while (n && !String(n.textContent || '').trim()) n = n.nextSibling; name = n ? String(n.textContent).replace(/\s+/g, ' ').trim() : ''; }
+        return name; };
+    // The Log Type radios: the group that holds "Claim Status" ("All" is
+    // also the name of a Logs Generated radio).
+    const typeRadios = root => {
+        const all = Array.from(root.querySelectorAll('input[type="radio"]')).filter(vis);
+        const anchor = all.find(r => radioName(r) === 'Claim Status');
+        const group = anchor && (anchor.name || anchor.getAttribute('ng-model'));
+        return group ? all.filter(r => (r.name || r.getAttribute('ng-model')) === group) : all;
+    };
+    const pagerOf = root => {
+        const body = root.innerText || '';
+        const total = (body.match(/total\s*counts?\s*:?\s*([\d,]+)/i) || [])[1] || '';
+        const pages = (body.match(/page\s*\d*\s*of\s*(\d+)/i) || [])[1] || '';
+        let page = (body.match(/page\s*(\d+)\s*of\s*\d+/i) || [])[1] || '';
+        if (!page) { const inp = Array.from(root.querySelectorAll('input')).find(i => vis(i) && /^\d{1,4}$/.test((i.value || '').trim()) && /of\s*\d+/i.test((i.parentElement && i.parentElement.innerText) || '')); if (inp) page = inp.value.trim(); }
+        const nexts = Array.from(root.querySelectorAll('button, a, input[type="button"], li, span')).filter(e => vis(e) && /^next$/i.test(txt(e) || e.value || ''));
+        const next = nexts.find(e => e.matches('button, a, input')) || nexts[0] || null;
+        const off = e => !!e && (e.disabled || e.getAttribute('disabled') !== null || /disabled/i.test((e.className || '') + ' ' + ((e.parentElement && e.parentElement.className) || '')));
+        return {total, page, pages, next, nextOn: !!next && !off(next)};
+    };
+"""
+
+OPEN_JS = r"""() => {
+    // The claim's own "Billing Logs" button — not "Logs" beside it, not
+    // "Claims Logs" in the claim's left menu.
+    const el = Array.from(document.querySelectorAll('button, a, input[type="button"], span[ng-click], div[ng-click]'))
+        .find(e => vis(e) && (txt(e) || e.value || '') === 'Billing Logs');
+    if (!el) return 'not found';
+    el.click();
+    return 'clicked';
+}"""
+
+STATE_JS = r"""() => {
+    const root = logsWindow();
+    if (!root) return {open: false};
+    const types = typeRadios(root).map(r => [radioName(r), r.checked]);
+    const pg = pagerOf(root);
+    return {open: true, types, chosen: (types.find(t => t[1]) || [''])[0], total: pg.total, page: pg.page, pages: pg.pages, next: pg.nextOn,
+            rows: root.querySelectorAll('tr[ng-repeat*="listclaimBillingLogs"], tr[data-ng-repeat*="listclaimBillingLogs"]').length};
+}"""
+
+RADIO_JS = r"""([label]) => {
+    // The Log Type radio whose own label is `label`. A viewer's filter.
+    const root = logsWindow();
+    if (!root) return 'no window';
+    const r = typeRadios(root).find(x => radioName(x) === label);
+    if (!r) return 'not found';
+    if (r.checked) return 'on';
+    r.click();
+    return 'clicked';
+}"""
+
+SIZE_JS = r"""() => {
+    // "No. of Results" inside the logs window → its largest option.
+    const root = logsWindow();
+    if (!root) return '';
+    for (const s of Array.from(root.querySelectorAll('select')).filter(vis)) {
+        const opts = Array.from(s.options).map(o => o.text.trim());
+        if (opts.length >= 2 && opts.every(t => /^\d+$/.test(t))) {
+            const i = opts.map(Number).indexOf(Math.max(...opts.map(Number)));
+            if (s.selectedIndex === i) return '';
+            s.selectedIndex = i; s.dispatchEvent(new Event('change', {bubbles: true}));
+            const ng = window.angular && window.angular.element(s);
+            if (ng && ng.scope && ng.scope()) { try { ng.scope().$apply(); } catch (e) {} }
+            return opts[i];
+        }
+    }
+    return '';
+}"""
+
+ROWS_JS = r"""() => {
+    // The rows on this page. From each row's Angular scope (LogType,
+    // UserName, desc); the time as its Date/Time cell prints it, and from
+    // the scope's logDate + LogTime where the cell is not there. A row
+    // without a scope is read from its cells.
+    const root = logsWindow();
+    if (!root) return {open: false, rows: []};
+    let trs = Array.from(root.querySelectorAll('tr[ng-repeat*="listclaimBillingLogs"], tr[data-ng-repeat*="listclaimBillingLogs"]')).filter(vis);
+    const scoped = trs.length > 0;
+    if (!scoped) trs = Array.from(root.querySelectorAll('tr')).filter(tr => vis(tr) && !tr.closest('thead') && Array.from(tr.querySelectorAll('td')).some(td => DT.test(txt(td))));
+    const rows = [];
+    for (const tr of trs) {
+        const cells = Array.from(tr.querySelectorAll('td')).filter(td => td.closest('tr') === tr).map(td => txt(td));
+        const at = cells.findIndex(c => DT.test(c));
+        let obj = null;
+        try {
+            const sc = window.angular && window.angular.element(tr).scope();
+            if (sc) obj = sc.obj || null;
+            if (!obj && sc) { for (const k of Object.keys(sc)) { const v = sc[k]; if (k[0] !== '$' && v && typeof v === 'object' && !Array.isArray(v) && ('LogType' in v || 'desc' in v)) { obj = v; break; } } }
+        } catch (e) {}
+        const pick = (...names) => { for (const n of names) { if (obj && obj[n] != null && String(obj[n]).trim() !== '') return String(obj[n]).trim(); } return ''; };
+        const scopeAt = [pick('logDate', 'LogDate'), pick('LogTime', 'logTime')].filter(Boolean).join(' ');
+        rows.push({
+            type: pick('LogType', 'logType') || (at > 0 ? cells[at - 1] : ''),
+            at: at >= 0 ? cells[at] : scopeAt, scope_at: scopeAt,
+            user: pick('UserName', 'userName') || (at >= 0 ? (cells[at + 1] || '') : ''),
+            text: (pick('desc', 'Desc', 'description') || (at >= 0 ? (cells[at + 2] || '') : '')).replace(/\s+/g, ' ').trim(),
+            total: pick('totalCount', 'TotalCount'), from_scope: !!obj});
+    }
+    const pg = pagerOf(root);
+    return {open: true, scoped, rows, total: pg.total, page: pg.page, pages: pg.pages, next: pg.nextOn};
+}"""
+
+NEXT_JS = r"""() => {
+    // The logs window's own Next. Only inside that window.
+    const root = logsWindow();
+    if (!root) return 'no window';
+    const pg = pagerOf(root);
+    if (!pg.next) return 'none';
+    if (!pg.nextOn || (pg.pages && pg.page && +pg.page >= +pg.pages)) return 'end';
+    pg.next.click();
+    return 'clicked';
+}"""
+
+CLOSE_JS = r"""() => {
+    // The logs window's own ✕: the control in its title bar's right corner
+    // that says nothing or ✕. Never a button that says a word.
+    const root = logsWindow();
+    if (!root) return 'no window';
+    const box = root.getBoundingClientRect();
+    const said = e => txt(e) || e.value || '';
+    const dismiss = e => /\b(close|times|remove|dismiss|cancel)\b/i.test([e.className, e.getAttribute('aria-label'), e.title, e.getAttribute('ng-click'), e.getAttribute('data-dismiss')].join(' '));
+    const cands = Array.from(root.querySelectorAll('button, a, span, i, img, input[type="button"]')).filter(e => {
+        if (!vis(e)) return false;
+        const t = said(e);
+        if (t && !/^(×|x|✕|✖)$/i.test(t)) return false;
+        const r = e.getBoundingClientRect();
+        return r.top - box.top < 110 && (t || dismiss(e) || box.right - r.right < 80);
+    });
+    // Its dialog's own header first; then highest, then rightmost.
+    cands.sort((a, b) => (a.getBoundingClientRect().top - b.getBoundingClientRect().top) || (b.getBoundingClientRect().right - a.getBoundingClientRect().right));
+    const x = cands.find(e => said(e) || dismiss(e)) || cands[0] || null;
+    if (!x) return 'no close';
+    (x.closest('button, a') || x).click();
+    return 'clicked';
+}"""
+
+OPEN_MODALS_JS = r"""() => {
+    // Windows still on the screen: the logs window, and any Bootstrap
+    // modal that is shown. Counted, never clicked.
+    const shown = Array.from(document.querySelectorAll('.modal')).filter(m => vis(m) && (/\bin\b|\bshow\b/.test(m.className || '') || getComputedStyle(m).display === 'block'));
+    return {logs: !!logsWindow(), modals: shown.length};
+}"""
+
+
+def _logs_js(src):
+    """_js with this module's window helpers in front of the arrow."""
+    return _js(src).replace('\nreturn (', COMMON + '\nreturn (', 1)
+
+
+def _contexts(page):
+    return [page] + [f for f in page.frames if f != page.main_frame]
+
+
+def open_logs(page, wait_s=10.0):
+    """Click the claim's Billing Logs button and wait for its window. The
+    frame that holds the window, or None."""
+    clicked = None
+    for ctx in _contexts(page):
+        try:
+            if ctx.evaluate(_js(OPEN_JS)) == 'clicked':
+                clicked = ctx
+                break
+        except Exception:
+            continue
+    if not clicked:
+        return None
+    deadline = time.time() + wait_s
+    while time.time() < deadline:
+        time.sleep(0.4)
+        for ctx in [clicked] + [c for c in _contexts(page) if c is not clicked]:
+            try:
+                st = ctx.evaluate(_logs_js(STATE_JS)) or {}
+            except Exception:
+                continue
+            if st.get('open') and st.get('types'):
+                return ctx
+    return None
+
+
+def is_open(ctx):
+    try:
+        return bool((ctx.evaluate(_logs_js(STATE_JS)) or {}).get('open'))
+    except Exception:
+        return False
+
+
+def log_types(ctx):
+    try:
+        return [t[0] for t in (ctx.evaluate(_logs_js(STATE_JS)) or {}).get('types', [])]
+    except Exception:
+        return []
+
+
+def _wait_rows(ctx, before, timeout_s=6.0):
+    """Until the page of rows differs from `before` and holds still."""
+    deadline = time.time() + timeout_s
+    last, got = None, {}
+    while time.time() < deadline:
+        time.sleep(0.4)
+        got = ctx.evaluate(_logs_js(ROWS_JS)) or {}
+        sig = [(r.get('type'), r.get('at'), r.get('text')) for r in got.get('rows', [])]
+        if sig != before and sig == last:
+            return got
+        last = sig
+    return got
+
+
+def read_log(ctx, log_type):
+    """Every row of one Log Type → {'found', 'rows', 'total', 'complete',
+    'other_type'}.
+
+    found False: the claim has no such radio — the list is empty, and no
+    row on the screen is taken (they belong to another Log Type). A row
+    whose own LogType is not the one asked for is left out and counted in
+    other_type. complete: as many rows read as the window's Total Counts."""
+    out = {'found': False, 'rows': [], 'total': None, 'complete': False, 'other_type': 0, 'pages': 0}
+    before = [(r.get('type'), r.get('at'), r.get('text')) for r in (ctx.evaluate(_logs_js(ROWS_JS)) or {}).get('rows', [])]
+    radio = ctx.evaluate(_logs_js(RADIO_JS), [log_type])
+    if radio not in ('clicked', 'on'):
+        return out
+    out['found'] = True
+    got = _wait_rows(ctx, before, 5.0) if radio == 'clicked' else (ctx.evaluate(_logs_js(ROWS_JS)) or {})
+    if ctx.evaluate(_logs_js(SIZE_JS)):
+        got = _wait_rows(ctx, [(r.get('type'), r.get('at'), r.get('text')) for r in got.get('rows', [])], 5.0)
+    # The radio must be the one that is on before a row is believed.
+    state = ctx.evaluate(_logs_js(STATE_JS)) or {}
+    if state.get('chosen') != log_type:
+        logger.warning(f"     ⚠️ Log Type shows '{state.get('chosen')}', not '{log_type}' — its rows are not taken")
+        return out
+    seen, rows = set(), []
+    total = None
+    for n in range(MAX_LOG_PAGES):
+        out['pages'] = n + 1
+        if total is None:
+            t = str(got.get('total') or '').replace(',', '')
+            total = int(t) if t.isdigit() else None
+        for r in got.get('rows', []):
+            if r.get('type') and r['type'].strip().lower() != log_type.lower():
+                out['other_type'] += 1
+                continue
+            key = (r.get('at'), r.get('user'), r.get('text'))
+            if key in seen:
+                continue
+            seen.add(key)
+            rows.append({'at': r.get('at') or '', 'user': r.get('user') or '', 'text': r.get('text') or ''})
+        if total is None:
+            # The pager's count is missing: the scope's own, if it has one.
+            t = next((str(r.get('total')) for r in got.get('rows', []) if str(r.get('total') or '').isdigit()), '')
+            total = int(t) if t else None
+        sig = [(r.get('type'), r.get('at'), r.get('text')) for r in got.get('rows', [])]
+        if ctx.evaluate(_logs_js(NEXT_JS)) != 'clicked':
+            break
+        got = _wait_rows(ctx, sig, 6.0)
+        if [(r.get('type'), r.get('at'), r.get('text')) for r in got.get('rows', [])] == sig:
+            break            # Next did not turn the page
+    out['rows'] = rows
+    out['total'] = total
+    # "Zero only when eCW says so": no count on the screen is not a full read.
+    out['complete'] = total is not None and len(rows) == total
+    return out
+
+
+def close_logs(ctx):
+    """The logs window's ✕. True when the window is gone afterwards."""
+    for _ in range(2):
+        try:
+            if ctx.evaluate(_logs_js(CLOSE_JS)) == 'no window':
+                return True
+        except Exception:
+            return False
+        time.sleep(0.6)
+        if not is_open(ctx):
+            return True
+    return not is_open(ctx)
+
+
+def windows_open(page):
+    """{'logs': bool, 'modals': n} over the page and its frames."""
+    logs, modals = False, 0
+    for ctx in _contexts(page):
+        try:
+            got = ctx.evaluate(_logs_js(OPEN_MODALS_JS)) or {}
+        except Exception:
+            continue
+        logs = logs or bool(got.get('logs'))
+        modals += int(got.get('modals') or 0)
+    return {'logs': logs, 'modals': modals}
+
+
+def read_claim_logs(page, types=(CLAIM_STATUS, CLAIM_SUBMISSION)):
+    """The open claim's logs, one Log Type after the other → {type: result}
+    or None when the logs window did not open. If the window goes away
+    between two reads it is opened again, once."""
+    ctx = open_logs(page)
+    if not ctx:
+        return None
+    out = {}
+    reopened = False
+    for t in types:
+        if not is_open(ctx):
+            if reopened:
+                break
+            reopened = True
+            ctx = open_logs(page)
+            if not ctx:
+                break
+        out[t] = read_log(ctx, t)
+    if ctx:
+        close_logs(ctx)
+    return out

@@ -1,0 +1,52 @@
+{
+  "_comment": "B02 — how long a claim may stay in each eCW Claim Status (docs/b02, section 6). Source: 'Status Code & TAT 12012026.xlsx'. Names are matched without regard to case; 'aliases' maps another spelling to the name used here. 'type': calendar | business. A status that is not here is shown as 'no TAT'.",
+  "version": "2026-12-01",
+  "source": "Status Code & TAT 12012026.xlsx",
+  "open_questions": {
+    "one_day_type": "The sheet says '1 Day' for Ready to Submit (Electronic): calendar (used here) or business day — to be confirmed.",
+    "range_3_5": "'3-5 business days' alerts at 5 (limit); 3 is kept as 'early' and not used yet.",
+    "holidays": "Dates in 'holidays' (YYYY-MM-DD) are not counted as business days. None given yet.",
+    "terminal": "Paid in Full and Settled carry 2 business days in the sheet; whether a paid claim should ever show as overdue is to be confirmed."
+  },
+  "holidays": [],
+  "statuses": {
+    "277 Accepted": {"limit": 30, "type": "calendar", "text": "30 Days"},
+    "277 Pending": {"limit": 30, "type": "calendar", "text": "30 Days"},
+    "Appeals sent via Fax": {"limit": 30, "type": "calendar", "text": "30 Days"},
+    "Appeals sent via paper": {"limit": 30, "type": "calendar", "text": "30 Days"},
+    "Appeals sent via Portal": {"limit": 30, "type": "calendar", "text": "30 Days"},
+    "BS of CA appeals- underpayment": {"limit": 45, "type": "calendar", "text": "45 Days"},
+    "Claim / Notes sent via Portal": {"limit": 30, "type": "calendar", "text": "30 Days"},
+    "Claim sent via Symplisend": {"limit": 30, "type": "calendar", "text": "30 Days"},
+    "Clearinghouse Accepted": {"limit": 30, "type": "calendar", "text": "30 Days"},
+    "Clearinghouse Rejected": {"limit": 5, "early": 3, "type": "business", "text": "3-5 business days"},
+    "Crossover": {"limit": 30, "type": "calendar", "text": "30 Days"},
+    "ERA PAYER DENIED": {"limit": 5, "early": 3, "type": "business", "text": "3-5 business days"},
+    "In Appeal": {"limit": 30, "type": "calendar", "text": "30 Days"},
+    "In Process": {"limit": 30, "type": "calendar", "text": "30 Days"},
+    "Insur Sent Check to Pt": {"limit": 30, "type": "calendar", "text": "30 Days"},
+    "Insurance Accepted": {"limit": 30, "type": "calendar", "text": "30 Days"},
+    "Insurance Rejected": {"limit": 5, "early": 3, "type": "business", "text": "3-5 business days"},
+    "Paid in Full": {"limit": 2, "type": "business", "text": "2 Business Days"},
+    "Paid to Provider - Not cleared": {"limit": 5, "early": 3, "type": "business", "text": "3-5 business days"},
+    "Paper Claim Mailed": {"limit": 30, "type": "calendar", "text": "30 Days"},
+    "Partial Payment": {"limit": 2, "type": "business", "text": "2 Business Days"},
+    "Patient": {"limit": 2, "type": "business", "text": "2 Business Days"},
+    "Payer Contact": {"limit": 5, "type": "business", "text": "5 Business Days"},
+    "Payment Posting": {"limit": 5, "type": "business", "text": "5 Business Days"},
+    "Pending": {"limit": 30, "type": "calendar", "text": "30 Days"},
+    "Pending With Errors": {"limit": 30, "type": "calendar", "text": "30 Days"},
+    "Provider Assistance": {"limit": 5, "early": 3, "type": "business", "text": "3-5 business days"},
+    "Ready to Bill - Symplisend CC": {"limit": 5, "early": 3, "type": "business", "text": "3-5 business days"},
+    "Ready to Submit (Electronic)": {"limit": 1, "type": "calendar", "text": "1 Day"},
+    "Ready to Submit to Symplisend": {"limit": 5, "early": 3, "type": "business", "text": "3-5 business days"},
+    "Requires Further Review": {"limit": 2, "type": "business", "text": "2 Business Days"},
+    "Settled": {"limit": 2, "type": "business", "text": "2 Business Days"},
+    "Submitted": {"limit": 30, "type": "calendar", "text": "30 Days"}
+  },
+  "aliases": {
+    "Ready to Submit - Electronic": "Ready to Submit (Electronic)",
+    "ERA Payer Denied": "ERA PAYER DENIED",
+    "Pending with Errors": "Pending With Errors"
+  }
+}

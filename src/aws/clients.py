@@ -17,6 +17,7 @@ QUEUE_BY_ROLE = {
     'reminders':     lambda s: s.sqs_queue_url_reminders,
     'posting':       lambda s: s.sqs_queue_url_posting,
     'encounters':    lambda s: s.sqs_queue_url_encounters,
+    'claimlogs':     lambda s: s.sqs_queue_url_claimlogs,
 }
 
 ROLE_ENV_VAR = {
@@ -28,6 +29,7 @@ ROLE_ENV_VAR = {
     'reminders':     'SQS_QUEUE_URL_REMINDERS',
     'posting':       'SQS_QUEUE_URL_POSTING',
     'encounters':    'SQS_QUEUE_URL_ENCOUNTERS',
+    'claimlogs':     'SQS_QUEUE_URL_CLAIMLOGS',
 }
 
 

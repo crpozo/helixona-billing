@@ -37,6 +37,7 @@ SQS_URL_PRIORITY = os.environ.get('SQS_QUEUE_URL_PRIORITY', '')
 SQS_URL_REMINDERS = os.environ.get('SQS_QUEUE_URL_REMINDERS', '')
 SQS_URL_POSTING = os.environ.get('SQS_QUEUE_URL_POSTING', '')
 SQS_URL_ENCOUNTERS = os.environ.get('SQS_QUEUE_URL_ENCOUNTERS', '')
+SQS_URL_CLAIMLOGS = os.environ.get('SQS_QUEUE_URL_CLAIMLOGS', '')
 S3_BUCKET = os.environ.get('S3_BUCKET_NAME', '')
 EC2_IP = "54.189.175.233"
 
@@ -341,6 +342,20 @@ BOT_ROUTING = {
         'label': 'Encounter to claim (B00)',
         'novnc_port': 6088,
     },
+    # Submission (B02, 2026-12): how long each claim has been in its status,
+    # against its TAT. The tab reads helixona-claim-ledger; the claim-logs
+    # reader fills it (display :108, noVNC 6089). Until that reader's own
+    # bot is installed on the host — its queue URL in .env — the tab's tasks
+    # go to the Priority bot, which reads the same eCW screens.
+    'claimlogs': {
+        'queue_url': SQS_URL_CLAIMLOGS or SQS_URL_PRIORITY,
+        'service': 'helixona-agent-claimlogs' if SQS_URL_CLAIMLOGS else 'helixona-agent-priority',
+        'runs_as': 'claimlogs' if SQS_URL_CLAIMLOGS else 'priority',
+        'name': 'Submission',
+        'emoji': '📮',
+        'label': 'Submission monitor (B02)',
+        'novnc_port': 6089 if SQS_URL_CLAIMLOGS else 6085,
+    },
 }
 
 
@@ -619,7 +634,7 @@ tr.processing-row{background:rgba(59,130,246,.10) !important;animation:rowPulse 
 /* One main-column panel per tab — the claims table on Intake and Follow-up,
    the checks table on Remittance — pinned so an extra panel can never again
    push the rail out of its column. */
-.main > #checks-section, .main > #post-section, .main > #bank-section, .main > #folders-section, .main > #denials-section, .main > #priority-section, .main > #encounters-section, .main > #reminders-section, .main > #claims-section-submissions{grid-column:1}
+.main > #checks-section, .main > #post-section, .main > #bank-section, .main > #folders-section, .main > #denials-section, .main > #priority-section, .main > #encounters-section, .main > #submission-section, .main > #reminders-section, .main > #claims-section-submissions{grid-column:1}
 .ftree details{margin:2px 0 2px 14px;border-left:1px solid var(--bdr);padding-left:10px}
 .ftree > details{margin-left:0;border-left:none;padding-left:0}
 .ftree summary{cursor:pointer;padding:6px 4px;list-style:none;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -1007,6 +1022,7 @@ body.rail-open .main > .task-panel{transform:none;box-shadow:-18px 0 50px rgba(3
       <div class="subtab" data-bot="reminders" onclick="setActiveBot('reminders')">💌 Reminders · Checks sent to patients</div>
       <div class="subtab" data-bot="posting" onclick="setActiveBot('posting')">💵 Posting · EOB to eCW (B10)</div>
       <div class="subtab" data-bot="encounters" onclick="setActiveBot('encounters')">🗂️ Encounters · Encounter to claim (B00)</div>
+      <div class="subtab" data-bot="claimlogs" onclick="setActiveBot('claimlogs')">📮 Submission · Submission monitor (B02)</div>
     </div>
 
     <div class="page-head" id="page-head">
@@ -1146,6 +1162,29 @@ body.rail-open .main > .task-panel{transform:none;box-shadow:-18px 0 50px rgba(3
           </table>
         </div>
         <div class="foot-note">Draft only · Nothing is sent <strong>automatically</strong> <span id="reminders-count" style="font-style:normal;margin-left:10px"></span></div>
+      </div>
+
+      <!-- SUBMISSION (B02) — days in status against the TAT -->
+      <div class="claims-section" id="submission-section" hidden>
+        <div class="section-title">
+          📮 Claims by time in their status
+          <span id="submission-meta" style="font-size:11px;color:var(--text-muted);margin-left:8px;font-weight:500"></span>
+          <a class="btn" href="/api/submission.csv" style="margin-left:auto">⬇ CSV</a>
+          <button class="btn btn-refresh" onclick="loadSubmission(true)">↻ Refresh</button>
+        </div>
+        <div id="submission-run" style="font-size:12px;color:var(--text-muted);margin:8px 14px 0;line-height:1.7"></div>
+        <div class="chk-tiles" id="submission-tiles"></div>
+        <div class="tbl-tools" style="margin:0 6px 10px">
+          <input type="search" id="submission-search" placeholder="Search claim #, patient, payer or status…" oninput="renderSubmission()" aria-label="Search the claims">
+          <span class="tbl-count" id="submission-count" style="margin-left:4px"></span>
+        </div>
+        <div class="claims-table-wrap">
+          <table>
+            <thead><tr id="submission-head"></tr></thead>
+            <tbody id="submission-body"><tr><td colspan="12" class="empty-state">Nothing read yet. Use <strong>Run &amp; log → B02 · Read only these claims</strong> with a few claim numbers first. The bot opens each claim's Billing Logs in eCW and reads them; nothing is changed.</td></tr></tbody>
+          </table>
+        </div>
+        <div class="foot-note">Read-only · Days are counted from the claim's latest status change · A status that is not in the TAT table shows <strong>no TAT</strong></div>
       </div>
 
       <!-- ENCOUNTERS (B00) — locked notes that have no claim yet -->
@@ -1353,6 +1392,9 @@ body.rail-open .main > .task-panel{transform:none;box-shadow:-18px 0 50px rgba(3
               <optgroup label="🧾 Remittance · EOB Bot" data-bot="eob">
                 <option value="check_reconcile" data-bot="eob">✅ Reconcile checks: copies · Blue Shield · eCW</option>
                 <option value="check_test_one" data-bot="eob">🧪 Test of 1: one Blue Shield check vs SharePoint vs eCW</option>
+              </optgroup>
+              <optgroup label="📮 Submission · B02" data-bot="claimlogs">
+                <option value="claim_logs_sync" data-bot="claimlogs">📮 Read claims and their Billing Logs (reads only)</option>
               </optgroup>
               <optgroup label="🗂️ Encounters · B00" data-bot="encounters">
                 <option value="encounter_claims" data-bot="encounters">🗂️ Locked encounters without a claim (lists; creates only with create:true)</option>
@@ -1651,6 +1693,12 @@ window.scrollToEl = function(sel){
                 send: false,
                 test_to: ""
             }, null, 2),
+            claim_logs_sync: JSON.stringify({
+                since: "07/01/2025",
+                claims: ["65", "2", "4", "7"],
+                named_only: true,
+                note: "B02. Reads only. With claims: opens only those and reads their Billing Logs (Claim Status, Claim Submission). Without claims and named_only: reads the whole list and opens the new and changed ones, at most max_claims (300); full:true begins a full pass that later runs continue."
+            }, null, 2),
             encounter_claims: JSON.stringify({
                 since: "07/01/2025",
                 create: false,
@@ -1793,6 +1841,20 @@ window.scrollToEl = function(sel){
             {icon: '📋', title: 'Prioritize without creating claims', task: 'claim_priority',
              desc: 'The same, skipping the Claims IPE All step: nothing is written in eCW.',
              payload: {since: '07/01/2025', limit_claims: 0, create_claims: false, redo: false}},
+        ];
+        ACTIONS.claimlogs = [
+            {icon: '🔎', title: 'B02 · Read only these claims', task: 'claim_logs_sync',
+             desc: 'Opens only the claims you name and reads their Billing Logs (Claim Status and Claim Submission, every page). About 11 seconds a claim. Reads only: each claim is closed with Cancel. The result shows in the table.',
+             payload: {since: '07/01/2025', named_only: true},
+             input: {key: 'claims', list: true, placeholder: 'Claim numbers: 65, 2, 4, 7'}},
+            {icon: '🌙', title: 'Batch: new and changed claims', task: 'claim_logs_sync',
+             desc: 'Reads the whole list (All Claims, every balance), then opens the claims that are new or whose status changed — at most 300 in this run; the rest wait for the next. Reads only. Several minutes for the list, then about 11 seconds a claim.',
+             confirm: 'This reads the whole claims list and then opens up to 300 claims: about an hour, during which this bot does nothing else. Nothing is changed in eCW. Continue?',
+             payload: {since: '07/01/2025', full: false, max_claims: 300}},
+            {icon: '📚', title: 'Begin a full pass (in batches)', task: 'claim_logs_sync',
+             desc: 'Marks every claim to be read again and opens the first 300. Each later batch goes on where the last one stopped, until all are read (about 30 hours of reading in all). Reads only.',
+             confirm: 'This begins a FULL pass over every claim (about 30 hours of reading, 300 claims per run). Each run takes about an hour, during which this bot does nothing else. Nothing is changed in eCW. Continue?',
+             payload: {since: '07/01/2025', full: true, max_claims: 300}},
         ];
         ACTIONS.encounters = [
             {icon: '📋', title: 'List the locked encounters', task: 'encounter_claims',
@@ -1948,6 +2010,7 @@ window.scrollToEl = function(sel){
             reminders: '<path d="M18 9a6 6 0 0 0-12 0c0 6-2.5 8-2.5 8h17S18 15 18 9"/><path d="M13.7 20a2 2 0 0 1-3.4 0"/>',
             posting: '<path d="M12 3l9 4.5-9 4.5-9-4.5z"/><path d="M3 12l9 4.5 9-4.5M3 16.5L12 21l9-4.5"/>',
             encounters: '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/><path d="M10 12h5M10 16h5"/>',
+            claimlogs: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
         };
         // [title, subtitle, quiet action (index into ACTIONS), main action]. Only
         // actions that read are offered here; anything that writes or sends
@@ -1961,6 +2024,7 @@ window.scrollToEl = function(sel){
             reminders: ['Patient check reminders', 'Blue Shield · Review and prepare patient reminders', 0, 1],
             posting: ['Payment posting', 'Blue Shield · From the EOB to the payment in eCW', 2, 0],
             encounters: ['Encounters to claims', 'eCW · Locked notes that have no claim yet', null, 0],
+            claimlogs: ['Submission monitor', 'eCW · How long each claim has been in its status, against its TAT', null, null],
         };
         const PAGE_LABELS = { 'Find new checks and draft': 'Find checks & draft', 'Dry run: 1 payment in eCW': 'Dry run on 1 payment',
             'Prioritize without creating claims': 'Prioritize open claims', 'Review denied claims in eCW': 'Review denied claims' };
@@ -2072,7 +2136,7 @@ window.scrollToEl = function(sel){
             if (firstVisible) { sel.value = firstVisible.value; updateTaskTemplate(); }
             renderActions(bot);
             const df = document.getElementById('date-filter');
-            if (df) df.hidden = (bot === 'eob' || bot === 'denials' || bot === 'priority' || bot === 'reminders' || bot === 'posting' || bot === 'encounters');
+            if (df) df.hidden = (bot === 'eob' || bot === 'denials' || bot === 'priority' || bot === 'reminders' || bot === 'posting' || bot === 'encounters' || bot === 'claimlogs');
             const numLabel = document.getElementById('hero-num-label');
             if (numLabel) { numLabel.hidden = false; numLabel.textContent = bot === 'eob' ? ' need attention,' : ' claims to send'; }
             const heroOf = document.getElementById('hero-of');
@@ -2093,7 +2157,7 @@ window.scrollToEl = function(sel){
             const chkSec = document.getElementById('checks-section');
             if (chkSec) chkSec.hidden = (bot !== 'eob');
             const claimsSec = document.getElementById('claims-section-submissions');
-            if (claimsSec) claimsSec.hidden = (bot === 'eob' || bot === 'denials' || bot === 'priority' || bot === 'reminders' || bot === 'posting' || bot === 'encounters');
+            if (claimsSec) claimsSec.hidden = (bot === 'eob' || bot === 'denials' || bot === 'priority' || bot === 'reminders' || bot === 'posting' || bot === 'encounters' || bot === 'claimlogs');
             if (bot === 'eob' && typeof loadChecks === 'function') loadChecks();
             // Denials: eCW's denied claims with the SOP's answer, one panel.
             const denSec = document.getElementById('denials-section');
@@ -2141,6 +2205,17 @@ window.scrollToEl = function(sel){
                 if (remLabel) remLabel.textContent = 'waiting for their deposit';
                 if (typeof loadPostQueue === 'function') loadPostQueue();
                 if (typeof loadBank === 'function') loadBank();
+            }
+            // Submission (B02): days in status against the TAT.
+            const subSec = document.getElementById('submission-section');
+            if (subSec) subSec.hidden = (bot !== 'claimlogs');
+            if (bot === 'claimlogs') {
+                if (numLabel) numLabel.textContent = ' claims past their TAT,';
+                if (heroOf) heroOf.hidden = false;
+                if (denom) denom.textContent = 'claims in the ledger';
+                if (pctLabel) pctLabel.textContent = 'within their TAT';
+                if (remLabel) remLabel.textContent = 'not read yet';
+                if (typeof loadSubmission === 'function') loadSubmission();
             }
             // Encounters (B00): what is waiting for a claim.
             const encSec = document.getElementById('encounters-section');
@@ -2345,7 +2420,7 @@ window.scrollToEl = function(sel){
             const isResub = c => /resub/i.test(c.submission_type || '');
             if (window.activeBot === 'resubmissions') return claims.filter(isResub);
             if (window.activeBot === 'submissions') return claims.filter(c => !isResub(c));
-            if (window.activeBot === 'eob' || window.activeBot === 'denials' || window.activeBot === 'priority' || window.activeBot === 'reminders' || window.activeBot === 'posting' || window.activeBot === 'encounters') return [];  // those tabs show their own tables
+            if (window.activeBot === 'eob' || window.activeBot === 'denials' || window.activeBot === 'priority' || window.activeBot === 'reminders' || window.activeBot === 'posting' || window.activeBot === 'encounters' || window.activeBot === 'claimlogs') return [];  // those tabs show their own tables
             return claims;
         }
 
@@ -3070,6 +3145,115 @@ window.scrollToEl = function(sel){
             } catch (e) { console.warn('priority', e); }
         }
 
+        // ── Submission (B02) ──
+        // Thousands of claims: the search, the tiles and the order work on
+        // all of them, and the table draws the first SUB_SHOW of the result.
+        const SUB_SHOW = 300;
+        const SUB_COLS = [['claim_id', 'Claim', 'num'], ['patient', 'Patient · DOS'], ['payer', 'Payer'], ['balance', 'Balance', 'num'], ['status', 'Status · since'],
+            ['days_in_status', 'Days', 'num'], ['tat_limit', 'TAT'], ['days_over', 'Over', 'num'], ['submitted_at', 'Submitted'], ['ch_accepted_at', 'Clearinghouse accepted'],
+            ['sent_at', 'Sent'], ['', 'Notes']];
+        window._subTile = 'all'; window._subSort = null;
+        function setSubTile(f) { window._subTile = (window._subTile === f ? 'all' : f); renderSubmission(); }
+        function sortSubmission(key) { const cur = window._subSort || {}; window._subSort = { key, dir: cur.key === key ? -cur.dir : 1 }; renderSubmission(); }
+        function renderSubmission() {
+            const data = window._submission;
+            if (!data) return;
+            const nf = n => Number(n || 0).toLocaleString('en-US');
+            const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[ch]));
+            const money = v => (v === '' || v == null) ? '' : '$' + Number(String(v).replace(/[^0-9.-]/g, '') || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+            const day = v => String(v || '').slice(0, 10);
+            const sm = data.summary || {}, rows = data.rows || [], run = data.last_run || {}, last = data.reader || {};
+            const meta = document.getElementById('submission-meta');
+            if (meta) meta.textContent = rows.length ? `${nf(sm.read)} of ${nf(sm.claims)} claims read · as of ${data.as_of || ''} · TAT table ${data.tat_version || ''}` : '';
+            if (window.activeBot === 'claimlogs') {
+                const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+                const judged = (sm.overdue || 0) + (sm.within || 0);
+                set('hero-submitted', nf(sm.overdue)); set('hero-total', nf(sm.claims));
+                set('hero-pct', judged ? Math.round((sm.within || 0) / judged * 100) + '%' : '—'); set('hero-remaining', nf((sm.claims || 0) - (sm.read || 0)));
+                const fill = document.getElementById('hero-progress-fill');
+                if (fill) fill.style.width = (judged ? Math.round((sm.within || 0) / judged * 100) : 0) + '%';
+            }
+            const runEl = document.getElementById('submission-run');
+            if (runEl) {
+                const steps = run.steps || {}, order = run.order || [];
+                const full = last.full_pass ? ` · full pass: ${esc(last.full_pass)}` : '';
+                const left = last.left > 0 ? ` · <strong>${nf(last.left)}</strong> claim(s) wait for the next run` : '';
+                const whole = last.run_at && last.list_complete === false ? ' · <span style="color:var(--bad)">the list was not read whole</span>' : '';
+                runEl.innerHTML = (order.length ? `<strong>Last run</strong> ${esc(run.started_at || '')} · ` + order.map(k => `<strong>${esc(k)}:</strong> ${esc(steps[k])}`).join(' · ') : '') + left + full + whole;
+            }
+            const has = (r, c) => (r.exceptions || []).includes(c);
+            const tileOf = {all: r => true, overdue: r => r.overdue, within: r => r.tat_limit != null && r.days_in_status != null && !r.overdue,
+                no_tat: r => r.tat_limit == null, exceptions: r => (r.exceptions || []).length > 0, unread: r => !r.logs_read};
+            const f = window._subTile;
+            const tiles = document.getElementById('submission-tiles');
+            if (tiles) {
+                const tile = (label, n, key, color, meaning) => `<div class="chk-tile${f === key ? ' on' : ''}" data-sub="${esc(key)}" style="border-color:${f === key ? color : 'var(--bdr)'}"><div class="chk-tile-n" style="color:${color}">${nf(n)}</div><div class="chk-tile-l">${esc(label)}</div>${meaning ? `<div class="chk-tile-m">${esc(meaning)}</div>` : ''}</div>`;
+                const worst = Object.entries(sm.by_status || {}).filter(e => e[1].overdue > 0).sort((a, b) => b[1].overdue - a[1].overdue).slice(0, 5);
+                tiles.innerHTML = rows.length ? [
+                    tile('claims', sm.claims, 'all', 'var(--text-secondary)', nf(sm.read) + ' read'),
+                    tile('past their TAT', sm.overdue, 'overdue', 'var(--bad)', 'longest over first'),
+                    tile('within their TAT', sm.within, 'within', 'var(--ok, var(--accent))', ''),
+                    tile('no TAT', sm.no_tat, 'no_tat', 'var(--text-muted)', 'status not in the TAT table'),
+                    tile('to look at', Object.values(sm.exceptions || {}).reduce((a, b) => a + b, 0) ? rows.filter(tileOf.exceptions).length : 0, 'exceptions', 'var(--warning)', Object.entries(sm.exceptions || {}).map(e => e[0].toLowerCase().replace(/_/g, ' ') + ' ' + e[1]).join(' · ')),
+                    tile('not read yet', (sm.claims || 0) - (sm.read || 0), 'unread', 'var(--text-muted)', 'their logs were not opened'),
+                    ...worst.map(([name, v]) => tile(name, v.overdue, 'status:' + name, 'var(--bad)', 'past TAT of ' + nf(v.claims))),
+                ].join('') : '';
+                tiles.querySelectorAll('.chk-tile').forEach(el => el.addEventListener('click', () => setSubTile(el.dataset.sub)));
+            }
+            const sort = window._subSort;
+            const head = document.getElementById('submission-head');
+            if (head) head.innerHTML = SUB_COLS.map(([k, label, cls]) => k
+                ? `<th class="sortable${cls ? ' ' + cls : ''}" onclick="sortSubmission('${k}')" title="Sort by this column">${label}<span class="arr">${sort && sort.key === k ? (sort.dir > 0 ? '▲' : '▼') : ''}</span></th>`
+                : `<th>${label}</th>`).join('');
+            const box = document.getElementById('submission-search');
+            const q = (box ? box.value : '').trim().toLowerCase();
+            let shown = rows.filter(f.startsWith('status:') ? (r => r.status === f.slice(7)) : (tileOf[f] || tileOf.all));
+            if (q) shown = shown.filter(r => [r.claim_id, r.patient, r.payer, r.status, r.dos].join(' ').toLowerCase().includes(q));
+            if (sort) {
+                const numeric = ['claim_id', 'balance', 'days_in_status', 'tat_limit', 'days_over'].includes(sort.key);
+                const val = r => { const v = r[sort.key]; return numeric ? (v === '' || v == null ? null : Number(String(v).replace(/[^0-9.-]/g, ''))) : String(v || '').toLowerCase(); };
+                shown = shown.slice().sort((a, b) => { const x = val(a), y = val(b);
+                    if (x == null || x === '') return (y == null || y === '') ? 0 : 1;      // blanks last, both ways
+                    if (y == null || y === '') return -1;
+                    return (x < y ? -1 : x > y ? 1 : 0) * sort.dir; });
+            }
+            const count = document.getElementById('submission-count');
+            if (count) count.textContent = rows.length ? (shown.length > SUB_SHOW ? `showing the first ${nf(SUB_SHOW)} of ${nf(shown.length)} — the CSV has them all` : `${nf(shown.length)} claim(s)`) : '';
+            const body = document.getElementById('submission-body');
+            if (!body) return;
+            if (!shown.length) {
+                body.innerHTML = `<tr><td colspan="12" class="empty-state">${rows.length ? 'No claim matches.' : 'Nothing read yet. Use <strong>Run &amp; log → B02 · Read only these claims</strong> with a few claim numbers first.'}</td></tr>`;
+                return;
+            }
+            const note = r => (r.exceptions || []).map(c => `<span class="verdict-pill" style="color:var(--warning)">${esc(c.toLowerCase().replace(/_/g, ' '))}</span>`).join(' ')
+                + (r.submit_cycles > 1 ? ` <span style="font-size:11px;color:var(--text-muted)" title="First Submitted ${esc(r.submitted_first_at)} · first Clearinghouse Accepted ${esc(r.ch_accepted_first_at)}">${r.submit_cycles} submission cycles</span>` : '')
+                + (!r.logs_read ? '<span style="font-size:11px;color:var(--text-muted)">logs not read yet</span>' : '');
+            body.innerHTML = shown.slice(0, SUB_SHOW).map(r => `
+                <tr>
+                  <td class="num"><strong>${esc(r.claim_id)}</strong></td>
+                  <td>${esc(r.patient || '—')}<div style="font-size:11px;color:var(--text-muted)">${esc(r.dos || '')}</div></td>
+                  <td>${esc(r.payer || '—')}</td>
+                  <td class="num">${money(r.balance)}</td>
+                  <td>${esc(r.status || '—')}<div style="font-size:11px;color:var(--text-muted)" title="${r.last_change_from ? 'from ' + esc(r.last_change_from) : ''}">${r.last_change_at ? 'since ' + esc(r.last_change_at) : ''}</div></td>
+                  <td class="num">${r.days_in_status == null ? '—' : '<strong>' + nf(r.days_in_status) + '</strong>'}</td>
+                  <td>${r.tat_limit == null ? '<span style="color:var(--text-muted)">no TAT</span>' : esc(r.tat_text)}</td>
+                  <td class="num">${r.overdue ? `<span style="color:var(--bad);font-weight:700">${nf(r.days_over)}</span>` : (r.tat_limit != null && r.days_in_status != null ? '<span style="color:var(--text-muted)">—</span>' : '')}</td>
+                  <td>${esc(r.submitted_at || '—')}</td>
+                  <td>${esc(r.ch_accepted_at || '—')}</td>
+                  <td>${esc(r.sent_at || '—')}<div style="font-size:11px;color:var(--text-muted)">${esc([r.sent_channel, r.sent_source === 'Claim Status' ? 'from the status log' : ''].filter(Boolean).join(' · '))}</div></td>
+                  <td>${note(r)}</td>
+                </tr>`).join('');
+        }
+        async function loadSubmission(fresh) {
+            try {
+                const res = await fetch('/api/submission' + (fresh ? '?fresh=1' : ''));
+                const data = await res.json();
+                if (data.error) { console.warn('submission', data.error); return; }
+                window._submission = data;
+                renderSubmission();
+            } catch (e) { console.warn('submission', e); }
+        }
+
         // ── Encounters (B00) ──
         window._encFilter = '';
         function setEncFilter(f) { window._encFilter = (window._encFilter === f ? '' : f); renderEncounters(); }
@@ -3350,7 +3534,7 @@ window.scrollToEl = function(sel){
         }
 
         async function loadCounts() {
-            if (window.activeBot === 'eob' || window.activeBot === 'denials' || window.activeBot === 'priority' || window.activeBot === 'reminders' || window.activeBot === 'posting' || window.activeBot === 'encounters') return;   // those tabs write their own headline
+            if (window.activeBot === 'eob' || window.activeBot === 'denials' || window.activeBot === 'priority' || window.activeBot === 'reminders' || window.activeBot === 'posting' || window.activeBot === 'encounters' || window.activeBot === 'claimlogs') return;   // those tabs write their own headline
             // With a date filter on, the headline is computed from the cached
             // claims with the SAME state definition the server uses
             // (PIPELINE_STAGES.submitted) — one definition, two callers.
@@ -3466,7 +3650,7 @@ window.scrollToEl = function(sel){
         }
 
         function renderStats(claims) {
-            if (window.activeBot === 'eob' || window.activeBot === 'denials' || window.activeBot === 'priority' || window.activeBot === 'reminders' || window.activeBot === 'posting' || window.activeBot === 'encounters') return;   // those tabs write their own headline
+            if (window.activeBot === 'eob' || window.activeBot === 'denials' || window.activeBot === 'priority' || window.activeBot === 'reminders' || window.activeBot === 'posting' || window.activeBot === 'encounters' || window.activeBot === 'claimlogs') return;   // those tabs write their own headline
             const live = claims.filter(c => !isSent(c));
             window._archivedCount = live.filter(isArchived).length;
             const pending = live.filter(c => !isArchived(c));
@@ -4017,6 +4201,7 @@ window.scrollToEl = function(sel){
         setInterval(() => { if (window.activeBot === 'denials') loadDenials(); }, 15000);
         setInterval(() => { if (window.activeBot === 'priority') loadPriority(); }, 15000);
         setInterval(() => { if (window.activeBot === 'encounters') loadEncounters(); }, 15000);
+        setInterval(() => { if (window.activeBot === 'claimlogs') loadSubmission(); }, 60000);
         setInterval(() => { if (window.activeBot === 'reminders') loadReminders(); }, 15000);
         setInterval(() => { if (window.activeBot === 'eob') loadFolders(); }, 60000);
         setInterval(() => { if (window.activeBot === 'posting') loadBank(); }, 60000);
@@ -4139,7 +4324,7 @@ window.scrollToEl = function(sel){
         // away, so each tab carries a dot (amber = running, green = finished,
         // red = finished with errors), the Run panel says it in one line, and
         // a small notice appears when a run ends and closes by itself.
-        const TASK_NAMES = { submission_probe: 'B02 probe', encounter_claims: 'Encounters to claims', b10_daily: 'Daily run', eob_post: 'Payment entry', check_reconcile: 'Check reconciliation',
+        const TASK_NAMES = { claim_logs_sync: 'Claim logs', submission_probe: 'B02 probe', encounter_claims: 'Encounters to claims', b10_daily: 'Daily run', eob_post: 'Payment entry', check_reconcile: 'Check reconciliation',
             check_test_one: 'Test of one check', claim_denials: 'Denials review', claim_priority: 'Prioritization',
             patient_check_reminders: 'Reminders', bs_missing_docs: 'Get documentation', blueshield_submissions: 'Upload to Blue Shield',
             ecw_status_update: 'eCW status update' };
@@ -4484,7 +4669,14 @@ def api_run_status():
     """Running / finished, per bot, from the files the agents write
     (src/run_status.py). No patient data."""
     from src import run_status
-    return jsonify({'bots': run_status.read_all(list(BOT_ROUTING))})
+    bots = run_status.read_all([b for b in BOT_ROUTING if BOT_ROUTING[b].get('runs_as', b) == b])
+    for bot, routing in BOT_ROUTING.items():
+        # A tab whose tasks run on another bot shows that bot's run — when
+        # the run is one of its own tasks.
+        host = routing.get('runs_as', bot)
+        if host != bot and (bots.get(host) or {}).get('task') in ('claim_logs_sync',):
+            bots[bot] = bots[host]
+    return jsonify({'bots': bots})
 
 
 @app.route('/architecture')
@@ -4793,6 +4985,63 @@ def _priority_rows():
     summary = {**_sum(rows), **{k: meta[k] for k in ('since', 'run_at', 'as_of', 'run_claims', 'create_claims') if k in meta},
                'last_run': {k: v for k, v in run.items() if k != 'claim_id'}}
     return rows, summary
+
+
+_submission_cache = {'at': 0.0, 'data': None}
+SUBMISSION_COLS = ['claim_id', 'dos', 'patient', 'payer', 'balance', 'status', 'last_change_at', 'last_change_from', 'days_in_status',
+                   'tat_text', 'tat_type', 'overdue', 'days_over', 'submitted_at', 'submitted_first_at', 'ch_accepted_at',
+                   'ch_accepted_first_at', 'sent_at', 'sent_first_at', 'sent_channel', 'sent_source', 'submit_cycles', 'exceptions', 'logs_read_at']
+
+
+def _submission_data(fresh=False):
+    """The Submission tab (B02): every claim of helixona-claim-ledger with
+    its days in status against the TAT, the most overdue first. The ledger
+    is the claim-logs reader's; nothing here opens eCW. Kept a minute: it
+    is thousands of rows."""
+    import time as _t
+    from datetime import date as _date
+    from src.claimlogs.run import LEDGER_TABLE, load_snapshots
+    from src.submission import status_rules as _rules
+    if not fresh and _submission_cache['data'] is not None and _t.time() - _submission_cache['at'] < 60:
+        return _submission_cache['data']
+    table = dynamodb.Table(LEDGER_TABLE)
+
+    def item(key):
+        return {k: v for k, v in (table.get_item(Key={'item_id': key}).get('Item') or {}).items() if k != 'item_id'}
+
+    tat = _rules.load_tat()
+    known = _rules.known_statuses(tat)
+    today = _date.today()
+    rows = [_rules.assess(c, today, tat, known) for c in load_snapshots(table).values()]
+    rows.sort(key=_rules.rank)
+    data = json.loads(json.dumps({'rows': rows, 'summary': _rules.summarize(rows), 'last_run': item('_run'), 'reader': item('_summary'),
+                                  'as_of': today.isoformat(), 'tat_version': tat['version']}, default=str))
+    _submission_cache.update(at=_t.time(), data=data)
+    return data
+
+
+@app.route('/api/submission')
+def api_submission():
+    try:
+        return jsonify(_submission_data(fresh=bool(request.args.get('fresh'))))
+    except Exception as e:
+        return jsonify({'error': str(e), 'rows': [], 'summary': {}})
+
+
+@app.route('/api/submission.csv')
+def api_submission_csv():
+    import csv
+    import io
+    from flask import Response
+    try:
+        buf = io.StringIO()
+        w = csv.DictWriter(buf, fieldnames=SUBMISSION_COLS, extrasaction='ignore')
+        w.writeheader()
+        for r in _submission_data()['rows']:
+            w.writerow({k: (' '.join(r.get(k) or []) if k == 'exceptions' else ('' if r.get(k) is None else r.get(k))) for k in SUBMISSION_COLS})
+        return Response(buf.getvalue(), mimetype='text/csv', headers={'Content-Disposition': 'attachment; filename="submission_monitor.csv"'})
+    except Exception as e:
+        return jsonify({'error': str(e)})
 
 
 def _encounters_data():
@@ -5374,7 +5623,7 @@ def api_stop_agent():
         # "browser-profile" (Intake) would match all the others.
         from src.ecw.browser import profile_dir_for
         subprocess.run(
-            ['pkill', '-f', 'user-data-dir=' + profile_dir_for(bot) + '( |$)'],
+            ['pkill', '-f', 'user-data-dir=' + profile_dir_for(BOT_ROUTING.get(bot, {}).get('runs_as', bot)) + '( |$)'],
             capture_output=True, timeout=5
         )
         # Purge the bot's SQS queue to prevent re-processing the same task

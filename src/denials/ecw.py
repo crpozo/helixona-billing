@@ -298,7 +298,9 @@ def read_rows(page):
             rows = apply(idx)
     rows = [r for r in rows if r['claim_id'] or r['patient']]
     if rows:
-        logger.info(f"  first row: {rows[0]}")
+        # The claim and its status only: the journal is not the place for a
+        # patient's name (2026-12-16).
+        logger.info(f"  first row: claim {rows[0].get('claim_id') or '?'} · status {rows[0].get('status') or '?'} · {len(rows)} row(s) on the page")
     return rows, hdrs
 
 
