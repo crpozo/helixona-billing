@@ -440,7 +440,9 @@ def list_denied(page, since, statuses=None):
     set_dates(page, since)
     set_page_size(page)
     options = status_options(page)
-    logger.info(f"  Claim Status options ({len(options)}): {options[:40]}")
+    # All of them, forty to a line: the list is longer than one line shows.
+    for i in range(0, max(len(options), 1), 40):
+        logger.info(f"  Claim Status options ({len(options)}){f' [{i // 40 + 1}]' if len(options) > 40 else ''}: {options[i:i + 40]}")
     if statuses == 'all':
         wanted = DENIED_STATUSES + OTHER_DENIED_STATUSES
     else:
