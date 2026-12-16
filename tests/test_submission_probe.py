@@ -19,21 +19,44 @@ class ItOnlyReads(unittest.TestCase):
             self.assertNotIn(f"'{label}'", code, f'{label} must never be asked for')
 
     def test_every_label_it_clicks_is_on_the_list(self):
-        asked = re.findall(r"_logs_js\((?:CLICK_JS|RADIO_JS)\), \['([^']+)'", SRC) + re.findall(r"view\('([^']+)'\)", SRC)
-        self.assertTrue(asked)
+        asked = (re.findall(r"_logs_js\((?:CLICK_JS|RADIO_JS)\), \['([^']+)'", SRC)
+                 + re.findall(r"read_all_log_pages\(ctx, '([^']+)'\)", SRC)
+                 + re.findall(r"=== '(View Status Log)'", SRC))
+        self.assertGreaterEqual(len(set(asked)), 5)
         for label in asked:
             self.assertIn(label, probe.MAY_CLICK)
-        # A tab is clicked by the name the window itself gave, and only Claim / Account are read as tabs.
-        self.assertIn("/^(claim|account)$/i", SRC)
+        # Next and the two closes are found inside their own window only.
+        for js in (probe.LOGS_NEXT_JS, probe.LOGS_CLOSE_JS, probe.VSL_OPEN_JS):
+            self.assertIn('const root = logsWindow();', js)
+        self.assertIn("document.querySelector('[data-hx-fresh=\"1\"]')", probe.VSL_CLOSE_JS)
+
+    def test_the_logs_window_is_never_taken_to_include_the_claim(self):
+        # First probe: the window's body was taken for the window, so its
+        # pager and its close were not seen. Growing it must stop short of
+        # the claim window (its F6 button) and of the claims list.
+        self.assertIn("if (!up || up === document.body || up === document.documentElement || foreign(up)) break;", probe.LOGS_COMMON)
+        self.assertIn("tr[ng-repeat*=\"lstClaimReport\"]", probe.LOGS_COMMON)
+
+    def test_a_row_drawn_twice_is_read_once(self):
+        self.assertIn("if (seen.has(key)) {", probe.LOGS_COMMON)
+        body = SRC.split('def read_all_log_pages(', 1)[1].split('\ndef ', 1)[0]
+        self.assertIn('if key not in seen:', body)
+        self.assertIn("'all_read': bool(first.get('total')) and str(len(rows)) == str(first.get('total')).replace(',', '')", body)
+
+    def test_the_list_is_never_read_after_an_empty_search(self):
+        body = SRC.split('def probe_claims_screen(', 1)[1].split('\ndef ', 1)[0]
+        self.assertNotIn("(None, '')", body, 'the amount is not emptied: that search returns nothing')
+        self.assertLess(body.index('best = max(totals)'), body.index('read_rows(page)'))
 
     def test_the_claim_is_closed_with_cancel_whatever_happens(self):
         body = SRC.split('def probe_claim(', 1)[1].split('\ndef ', 1)[0]
         self.assertIn('finally:', body)
         self.assertIn('close_claim(page)', body.split('finally:', 1)[1])
 
-    def test_free_text_is_masked_and_status_changes_are_not(self):
-        self.assertIn("const safe = t => /^\\s*changed\\s+from\\s*:/i.test(t || '') ? String(t).trim() : mask(t);", SRC)
-        self.assertIn("user: at >= 0 && cells[at + 1] ? 'yes' : 'no'", SRC, "the user's name is not written")
+    def test_patient_words_are_taken_out_and_status_changes_are_left_whole(self):
+        self.assertIn("if (/^\\s*changed\\s+from\\s*:?/i.test(s)) return s.trim();", probe.LOGS_COMMON)
+        self.assertIn("text: scrub(r.text, words)", probe.LOGS_JS)
+        self.assertIn("by: /support/i.test(r.user) ? 'support' : (r.user ? 'user' : '')", probe.LOGS_JS, "the user's name is not written")
 
 
 class Wiring(unittest.TestCase):
