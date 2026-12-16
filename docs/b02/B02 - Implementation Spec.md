@@ -1,7 +1,7 @@
 # B02 – Submission and Payer-Acknowledgment Monitor · Spec de implementación (v3)
 
 **Fuentes revisadas:**
-- Videos `Part 1 of 2.mp4` (3:32) y `Part 2 of 2.mp4.mp4` (0:56). Grabados el 2026-11-24 (Teams, "B01/B02 Workflow walkthrough"). Revisados fotograma por fotograma y cruzados con la transcripción. **Las capturas clave están en `capturas/`** (ver la sección 13).
+- Videos `Part 1 of 2.mp4` (3:32) y `Part 2 of 2.mp4.mp4` (0:56). Grabados el 2026-11-24 (Teams, "B01/B02 Workflow walkthrough"). Revisados fotograma por fotograma y cruzados con la transcripción. Las pantallas están **descritas en texto en la sección 13**. Las imágenes no se comparten porque muestran datos de pacientes.
 - Transcripciones `.txt` de ambas partes.
 - Diagrama `B02 - Submission and Payer-Acknowledgment Monitor.html`.
 - `Status Code & TAT 12012026.xlsx`.
@@ -58,12 +58,13 @@
 ### Qué hay que crear **[Propuesta]**
 | Pieza | Propuesta |
 |---|---|
-| Rol | `BOT_ROLE=submission`, módulo `src/submission/` (`run.py`, `billing_logs.py`, `status_rules.py`) |
-| Cola | `helixona-agent-tasks-submission` · mensaje `{"task_type": "submission_monitor", "since": "07/01/2025", "full": false}` |
-| Host | Pantalla y noVNC libres (p. ej. `:108` / `6089`; **[Pendiente]** confirmar cuáles están libres) y servicio `helixona-agent-submission` |
+| **Lector compartido con el B04 (F0)** | Un solo rol, **`BOT_ROLE=claimlogs`**, con su cola `helixona-agent-tasks-claimlogs` y el mensaje `{"task_type": "claim_logs_sync", "since": "07/01/2025", "full": false}`. Recorre eCW una vez al día, de forma incremental, y guarda en DynamoDB **`helixona-claim-ledger`**, por claim: los datos de la lista, el historial de Claim Status y de Claim Submission, y los Follow Up Logs (estos los necesita el B04). Módulos: `src/ecw/billing_logs.py` y `src/ecw/follow_up_logs.py`. Motivo: leer unos 9.700 claims toma entre 33 y 60 h (probe), y no se puede hacer dos veces |
+| Reglas del B02 | `src/submission/rules.py` lee el registro y calcula días en el estado, TAT, atraso y fechas de envío. **No abre eCW** |
+| Pestañas | **Pestaña nueva por bot**, como pidió el cliente: B02 "Submission" y B04 "Surveillance" (se hace después). **Ahora solo se construye la del B02.** Priority sigue igual hasta que se valide el B04 y después se retira |
+| Host | Pantalla y noVNC libres (p. ej. `:108` / `6089`; **[Pendiente]** confirmar cuáles están libres) y servicio `helixona-agent-claimlogs` (el lector compartido) |
 | **Horario** | **EventBridge Scheduler** que publica el mensaje en la cola todos los días a una hora fija. El B00 no tiene horario, y un monitor no sirve si se corre a mano. Se mantiene también el botón manual en el dashboard |
 | Lector de Billing Logs | Nuevo y estructurado (sección 3, paso 5). **No** reutilizar el de Priority tal cual (ver la sección 3b) |
-| Datos | Tabla DynamoDB `helixona-submission` (sección 7) |
+| Datos | Tabla DynamoDB `helixona-claim-ledger`, compartida con el B04 (sección 7) |
 | Dashboard | Pestaña "Submission", con `/api/submission` y `/api/submission.csv` |
 | **Re-login a mitad de corrida** | El B00 no lo necesita porque dura menos de un minuto **[Código]**. El B02 abrirá miles de claims y correrá durante horas: antes de cada claim debe detectar si eCW volvió a la pantalla de login y, si es así, llamar otra vez a `_perform_ecw_login` y continuar desde el claim pendiente |
 | Reanudación | Guardar en `_run` el último claim procesado, para que una corrida caída pueda seguir desde ahí y no empezar de cero |
@@ -90,7 +91,9 @@
 | **Claim Status** | (dropdown, ver abajo) | [Video] |
 | Assigned to, Patient, Insurance, Facility, Assigned to User, Claim No, Payer #, Collection Cycle | vacíos | [Video] |
 | Type | All | [Video] |
-| Balance | `>` `0.0` (valor por defecto visto) | [Video] — ⚠️ **[Pendiente]**: ¿excluye claims con balance 0? |
+| Balance | **`>=` `0`**. Por defecto viene `>` `0.0`, que **excluye unos 2.600 claims con saldo 0** (7.141 contra 9.744). Si se deja vacío devuelve 0 claims | [Probe] |
+| Claim Status | **Fijarlo siempre en `All Claims`**: al abrir la pantalla viene en `Encounters Without Claims` | [Probe] |
+| No. of Result | **50** (opciones: 20, 30, 40, 50) → unas 195 páginas | [Probe] |
 | Show Claims Not in Collection | ☐ | [Video] |
 | Consider 'Exclude from Collection' Patients | ☑ | [Video] |
 | Casillas sobre la tabla: Locked Claims, Unlocked Claims, Finance Charge Claims, Voided Claims, Statement Hold, Zero Charge Claims | todas ☑ | [Video] |
@@ -105,7 +108,7 @@
 - **[Video][Código]** Existe la opción **`All Claims`**.
 - **[Propuesta]** Hacer **un solo Lookup con `All Claims`** y leer la columna STATUS, en vez de 40 búsquedas, una por estado.
   - Kai, en la demo, filtró por un solo estado ("Insurance Accepted").
-  - En pantalla la columna STATUS sale cortada ("Appeals sent via P…"), pero el bot Denials lee el estado del **scope de Angular** (`claimStatus`), no del texto visible **[Código]**. Así se evita el corte. **[Pendiente]** Confirmar que `claimStatus` trae el nombre completo.
+  - En pantalla la columna STATUS sale cortada ("Appeals sent via P…"), pero el bot Denials lee el estado del **scope de Angular** (`claimStatus`), no del texto visible **[Código]**. Así se evita el corte. ⚠️ **[Probe] Contradicción:** en el probe, el scope de la fila salió **vacío** (`scope keys of a row: []`) y por eso no pudo tomar claims de la lista. Hay que arreglar la lectura de filas antes de construir (ver la sección 14).
 
 ### Paso 3 – Tabla de resultados
 - **Columnas [Video]:** (checkbox), (ícono documento), COLL, **CLAIM #**, **SERVICE DATE**, PVDR, PATIENT, PAYER, **STATUS**, CHARGES, PMTS/ADJS, ADJUSTMENT, WITHHELD, BALANCE.
@@ -165,7 +168,7 @@ Lo que hace hoy `src/priority/ecw.py` **[Código]**, comparado con lo que muestr
 | Toma la fecha más reciente de las líneas que mencionan "Claim Status" | Hay **10 filas por página**: el claim 65 tenía 15 en 2 páginas | **Pierde entradas** si no pagina |
 | No separa estado anterior y nuevo | La descripción es `Changed From: X to Y` (sección 4) | No puede sacar las fechas de Submitted ni de Clearinghouse Accepted |
 
-**Recomendación:** escribir `src/submission/billing_logs.py` con un lector estructurado que haga lo siguiente:
+**Recomendación:** escribir `src/ecw/billing_logs.py` (compartido con el B04) con un lector estructurado que haga lo siguiente:
 1. Hacer click en el botón **Billing Logs** del panel Follow up.
 2. Dejar Logs Generated en **All**.
 3. Marcar el radio **Claim Status**.
@@ -258,7 +261,7 @@ Parsear la columna B:
 
 ## 7. Modelo de datos **[Propuesta]**
 
-**En DynamoDB**, siguiendo el patrón del B00 (tabla `helixona-encounters`, con ítems `_list`, `_summary`, `_run` y `_history`) **[Código]**. Tabla `helixona-submission`:
+**En DynamoDB**, siguiendo el patrón del B00 (tabla `helixona-encounters`, con ítems `_list`, `_summary`, `_run` y `_history`) **[Código]**. Tabla `helixona-claim-ledger` (la escribe el lector `claimlogs`; la pestaña del B02 la lee y guarda su resumen en `_summary_b02`):
 
 | item_id | Contenido |
 |---|---|
@@ -294,6 +297,7 @@ b02_status_log                -- historial crudo; clave: claim_number + changed_
 ## 8. Rendimiento **[Propuesta]**
 
 Solo "Insurance Accepted" ya son 1.639 claims **[Video]**, y en total hay unos 10.000 **[B04]**. Abrir cada claim y paginar sus logs todos los días es lento. Por eso:
+- **[Probe] Medido:** unos 12 s por claim en la operación normal (abrir 7,8 s, logs 2,0 s, vista de estado 1,8 s, cerrar 0,8 s) y 21,6 s con las vistas extra del probe. **10.000 claims tomarían entre 33 y 60 h**, así que la corrida incremental es **obligatoria**. La corrida completa inicial hay que repartirla en varias noches o en tandas, con reanudación.
 - **Primera corrida:** completa.
 - **Diarias:** abrir solo los claims **nuevos** o cuyo STATUS en la lista **cambió** frente al snapshot anterior. Para el resto, solo recalcular los días.
 - **Una vez por semana:** corrida completa, para atrapar casos raros.
@@ -375,6 +379,10 @@ def run_b02(today):
 
 ## 12. Pendientes
 
+> **Actualizado con el probe del 2026-12-16 (sección 14).**
+> - **Resueltos:** puntos 1, 2 (parcial), 3, 5 y 6, y el 9 está medido.
+> - **Siguen abiertos:** 4 y 8 (leer filas por scope), el paginador de Billing Logs, la redacción de "Claim Submission", la zona horaria (7) y el host (10).
+
 **Ya resuelto con el código [Código]:**
 - La navegación a Claims, los selectores de la lista, la paginación de claims, cómo abrir y cerrar un claim, y el login.
 - El estado completo de cada claim se lee del scope de Angular (`claimStatus`), así que no importa que en pantalla salga cortado.
@@ -389,7 +397,7 @@ def run_b02(today):
 7. La zona horaria de Date/Time. El usuario "support eclinicalworks" registra cambios a las 23:01.
 8. Si las filas de la ventana Billing Logs se pueden leer desde el scope de Angular, como las de Claims.
 9. Cuánto tarda leer un claim (abrir, logs, cerrar). Con eso se estima cuánto dura la corrida completa y se decide la hora del horario.
-10. Pantalla y puerto noVNC libres en el EC2 para el rol `submission`.
+10. Pantalla y puerto noVNC libres en el EC2 para el rol `claimlogs`.
 
 **Decidir con Kai o Vignesh:**
 1. Días hábiles o calendario en `1 Day`; si `3-5 business days` alerta a los 3 o a los 5; qué feriados se excluyen.
@@ -400,19 +408,89 @@ def run_b02(today):
 
 ---
 
-## 13. Capturas de referencia (carpeta `capturas/`) **[Video]**
+## 13. Descripción de las pantallas de eCW (del video) **[Video]**
 
-Sacadas del video Part 1, que es la misma pantalla que se ve en Part 2. Son la captura del Billing Log que pedía el agente del B00.
+Las imágenes no se comparten porque muestran datos de pacientes. Esta es la descripción en texto de lo que se ve en cada pantalla, sin datos de pacientes. Sale del video Part 1; el Part 2 muestra la misma pantalla que la 13.7.
 
-| Archivo | Qué muestra |
-|---|---|
-| `01_menu_billing_claims.png` | Menú Billing: Claims (CTRL+ALT+VC) y, aparte, Claims Status, que NO es la misma pantalla |
-| `02_dropdown_claim_status_parte1.png` | Dropdown Claim Status, primera parte (Encounters…, All Claims, 277…, Appeals…) |
-| `03_dropdown_claim_status_parte2.png` | Dropdown Claim Status, segunda parte (hasta "Paid to Provider - Not cleared") |
-| `04_lista_insurance_accepted.png` | Lista filtrada por Insurance Accepted: 1.639 claims en 82 páginas, columnas, pie de página |
-| `05_ventana_claim_65.png` | Ventana del claim 65: encabezado, panel Follow up con los botones Logs y **Billing Logs**, y los botones F6, F7, F8 y OK que **no se tocan** |
-| `06_billing_logs_all.png` | Billing Logs con Log Type = All: filtros, radios, columnas, 10 por página, 103 entradas |
-| `07_billing_logs_claim_status.png` | Billing Logs con Log Type = **Claim Status**: 15 entradas en 2 páginas, formato `MM-DD-YYYY HH:MM:SS`, `Changed From: X to Y`, filas de Submitted y Clearinghouse Accepted |
+**13.1 Menú Billing** (ícono "Billing" de la barra lateral izquierda)
+- Es un panel de 3 columnas.
+- **Columna 1:** 997/999 File Status, Encounters, Encounter Review, **Claims (CTRL+ALT+VC)**, Payments (CTRL+ALT+VA), ERA, **Claims Status** y Refunds.
+- **Columna 2:** Accounts Lookup, Batches, Printed Claims, Patient Statements, Collection Management, Billing Alert Recall, Eligibility Admin… y Case Manager.
+- **Columna 3:** Denial Management, Patient Cost Estimator, Payment Plan, Alert Dashboard, Statement Batch y Deferred Statement Batch.
+- ⚠️ "Claims" y "Claims Status" son pantallas distintas. El B02 usa **Claims**.
+
+**13.2 Pantalla Claims, arriba (filtros)**
+- **Título:** "Claims", con un buscador en lenguaje natural "Claims Assistant" que no se usa.
+- **Columna izquierda:**
+  - Appt Provider(s), con la casilla "All" marcada.
+  - Service Dt(s), con dos fechas MM/DD/YYYY y un calendario cada una ("07/01/2025" To "11/24/2026").
+  - Place of Service, Claim Status (dropdown) y Assigned to.
+  - Addtl. Insurance/Group Condition, con Primary.
+- **Columna central:** Patient (búsqueda por Name), Insurance, Facility, Assigned to User y Claim No.
+- **Columna derecha:**
+  - Payer #, Type (All) y Balance: operador `>`, valor `0.0`, y una segunda condición opcional.
+  - Collection Cycle.
+  - Casillas "Show Claims Not in Collection" (desmarcada) y "Consider 'Exclude from Collection' Patients" (marcada).
+  - No. of Statement >=.
+  - Botones **Clear** y **Lookup** (azul).
+- **Barra sobre la tabla:** menús Claims, Billing, Claims IPE, Lock/unLock y Copy, que **no se tocan**. A la derecha, las casillas Locked Claims, Unlocked Claims, Finance Charge Claims, Voided Claims, Statement Hold y Zero Charge Claims, todas marcadas.
+
+**13.3 Dropdown Claim Status**
+- Lista larga con barra de desplazamiento.
+- Empieza con "Encounters Without Claims", "Encounters/Claims" y "All Claims", sigue una línea vacía y luego los estados en orden alfabético.
+- La lista completa de 51 opciones está en la sección 14.1.
+
+**13.4 Pantalla Claims, abajo (tabla de resultados)**
+- **Columnas:** casilla, ícono de documento, COLL, CLAIM # (link subrayado), SERVICE DATE (con la flecha de orden ascendente activa), PVDR, PATIENT (link), PAYER, STATUS, CHARGES, PMTS/ADJS, ADJUSTMENT, WITHHELD y BALANCE.
+- La columna STATUS corta el texto en pantalla, por ejemplo "Appeals sent via P…".
+- **Pie de página:**
+  - A la izquierda, el dropdown "No. of Result" (20).
+  - Al centro, "Claims to be submitted: Electronic = N", "Claims Info: Total Charges = …" y "Page Info: Charges = … Balance = …".
+  - A la derecha, "Total Counts : N", los botones First y Prev, "Page [n] of M", y los botones Next y Last.
+- **Ejemplos vistos:**
+  - Insurance Accepted: Total Counts 1.639, en 82 páginas.
+  - Appeals sent via Portal: Total Counts 367, en 19 páginas.
+
+**13.5 Ventana del claim** (modal, se abre al hacer click en CLAIM #)
+- **Barra de título:** "Claim", el nombre del paciente, la fecha de nacimiento y "Acc No.". Arriba a la derecha, los botones "F/U", "Insights" y una ✕ roja.
+- **Encabezado:**
+  - Claim No, Service Date y Claim Date (con calendario).
+  - Appt Facility, Servicing Provider, Resource, Copay, Pt. Uncovered Amt y POS.
+  - Billing, Rendering y Supervisor.
+  - **Claim Status**, que es un dropdown editable: **no tocarlo**.
+- **Pestañas:** ICD & CPT, Insurances & Payment y Additional Information.
+- **Botones de acción en la misma fila, que NO se tocan:** "Ready to Submit (F6)", "Set Status to HCFA (F7)" y "Set Claim to Electronic (F8)".
+- **Cuerpo:** las tablas ICD Codes, Insurances, Labs/Diagnostic Imaging y CPT/HCPCS, con el indicador "Partial Claim" y el Fee Schedule.
+- **Menú lateral izquierdo de la ventana:** Summary, Error/Validating, **Claims Logs** y Suppressed Error. ⚠️ No confundir "Claims Logs" con "Billing Logs".
+- **Panel derecho "Follow up":**
+  - Campos: Assigned To, Start Date, Priority, Status, Claim Action, Recall After … Day(s), Due Date y Notes.
+  - Botón Clear All, "Insurance Eligibility: Not Verified, CHECK" y el botón Additional Claim Data.
+  - Dos botones lado a lado: **"Logs"** a la izquierda y **"Billing Logs"** a la derecha.
+  - Debajo, una caja con "Last Updated By: <usuario> <fecha y hora> Notes: …".
+- **Abajo:** Billing Notes (texto libre, con el botón Add Notes), Patient Portion y Total (Charges, Payments/Adj y Balance).
+- **Botonera inferior:** Header, Data, Option, Print HCFA, Adjustments, Prog. Notes y CPT Payers. A la derecha, **OK (azul, no tocar)** y **Cancel (usar este)**.
+
+**13.6 Ventana Billing Logs con Log Type = All** (modal encima del claim)
+- **Título:** "Billing Logs", el nombre del paciente, la fecha de nacimiento y "Acc No.", con una ✕ arriba a la derecha.
+- Subtítulo "Billing Logs" y pestañas **Claim** y **Account** arriba a la derecha.
+- **Filtros:** Assigned to (All), Claim Date … And … (con calendarios) y **Claims**, un dropdown con "<n> DOS:<fecha>".
+- **Logs Generated:** ◉ All ○ System ○ User.
+- **Log Type** (radios, en 2 filas): All, 277CA Status Update, charges, Claim Status / Claim Submission, EncPostedPaid, Insurance, Providers.
+- **Tabla:**
+  - Columnas: ícono de persona, Log Type, Date/Time, Username y Description, las cuatro ordenables.
+  - Al final de cada fila, un ícono de copiar y el link "LOG DETAILS". Algunas filas tienen además el botón "View Status Log" (visto en el probe).
+- **Pie:** "No. of Results" (dropdown, 10), "Total Counts : 103", First, Prev, "Page 1 of 11", Next y Last.
+- Con All aparecen sobre todo filas "charges" del tipo "Modified <CPT> Pro Id from: … to:".
+
+**13.7 Ventana Billing Logs con Log Type = Claim Status** (la que usa el B02)
+- La misma ventana, con el radio **Claim Status** marcado.
+- **Pie:** "Total Counts : 15" y "Page 1 of 2", con 10 filas por página.
+- **Formato de las filas:**
+  - Log Type = "Claim Status".
+  - Date/Time = `MM-DD-YYYY HH:MM:SS`, en formato de 24 horas.
+  - Username = "Nombre Apellido (usuario)", a veces seguido de "(Inactive)" en rojo, o "support eclinicalworks (support)" en los cambios automáticos.
+  - Description = `Changed From: <estado anterior> to <estado nuevo>`. Cuando es largo, ocupa dos líneas.
+- En la demo, las filas aparecen de la más nueva a la más vieja, pero eso no está garantizado. Las filas de esta página están en la tabla de abajo y en la sección 14.1.
 
 **Datos del claim 65 para la prueba de aceptación [Video]:**
 
@@ -427,3 +505,66 @@ Sacadas del video Part 1, que es la misma pantalla que se ve en Part 2. Son la c
 | … | (9 entradas más en la página 1 y la página 2) |
 
 **Resultado esperado** (si se corre el 11/24/2026): estado Insurance Accepted, **291 días**, TAT de 30 días, atrasado por 261 días.
+
+---
+
+## 14. Resultados del probe Fase 0 (2026-12-16, versión `1a72579`) **[Probe]**
+
+Corrida `submission_probe` desde el dashboard (Priority → Run & log): 63 s, solo lectura, nada cambiado en eCW. Origen: líneas `B02-PROBE` del log en vivo.
+
+### 14.1 Resuelto
+
+**1. Lista completa del dropdown Claim Status (51 opciones, en este orden):**
+`Encounters Without Claims`, `Encounters/Claims`, `All Claims`, (vacío), `277 Accepted`, `277 Finalized`, `277 Pending`, `277 Rejected`, `277 Review`, `277 Timeout`, `997 Accepted`, `997 Rejected`, `Appeals sent via Fax`, `Appeals sent via paper`, `Appeals sent via Portal`, `BS of CA appeals- underpayment`, `Claim / Notes sent via Fax`, `Claim / Notes sent via paper`, `Claim / Notes sent via Portal`, `Claim sent via Symplisend`, `Clearinghouse Accepted`, `Clearinghouse Rejected`, `Code Correct Error`, `Crossover`, `ERA PAYER DENIED`, `In Appeal`, `In Process`, `Insur Sent Check to Pt`, `Insurance Accepted`, `Insurance Rejected`, `Paid in Full`, `Paid to Patient`, `Paid to Provider - Not cleared`, `Paid to Provider Wrong Address`, `Paper Claim Mailed`, `Partial Payment`, `Patient`, `Payer Contact`, `Payment Posting`, `Pending`, `Pending With Errors`, `Print HCFA`, `Provider Assistance`, `Ready to Bill - Symplisend CC`, `Ready to Submit (Electronic)`, `Ready to Submit to Symplisend`, `Requires Further Review`, `Rule Engine Error`, `Settled`, `Submitted`, `Underpayment`.
+
+- **El nombre real en eCW es `Ready to Submit (Electronic)`**, igual que en el log. El Excel dice "- Electronic": ajustar el alias.
+- **Estados sin TAT en el Excel:** 277 Finalized, 277 Rejected, 277 Review, 277 Timeout, 997 Accepted, 997 Rejected, Claim / Notes sent via Fax, Claim / Notes sent via paper, Code Correct Error, Paid to Patient, Paid to Provider Wrong Address, Print HCFA, Rule Engine Error y Underpayment. Además, `Paper Claim Mailed`, `Provider Assistance` y `Ready to Bill - Symplisend CC` sí están en el Excel.
+- ⚠️ **`To Coding Team` y `To Annex AR` aparecen en los logs pero NO en el dropdown.** El parser de "Changed From: X to Y" debe incluirlos en la lista de estados conocidos aunque no salgan en la pantalla.
+
+**2. Filtros de la lista:**
+- Balance por defecto `> 0.0` → **7.141** claims. Con `>= 0` → **9.744**. Con el campo vacío → **0**. **Para el B02: `>= 0`.**
+- Al abrir la pantalla, Claim Status viene en `Encounters Without Claims` (39 resultados): hay que fijar `All Claims` siempre.
+- No. of Result: 20 / 30 / 40 / **50**.
+- Columnas reales: COLL, CLAIM #, SERVICE DATE, PVDR, PATIENT, PAYER, STATUS, CHARGES, `PMTS/ ADJS`, ADJUSTMENT, WITHHELD, BALANCE.
+- Otros controles vistos: Assigned to (All / Insurance Only / Primary / Secondary / Tertiary / Patient Only), Type (All / Professional / Institutional / Dental) y Place of Service (54 opciones).
+
+**3. Ventana Billing Logs:**
+- Pestaña activa por defecto: **Claim** (bien). Logs Generated = All.
+- Hay botones **"View Status Log"** en algunas filas; no se exploraron.
+- **Log Type = Claim Status del claim 65, página 1** (falta la página 2):
+
+| Date/Time | Descripción |
+|---|---|
+| 02-06-2026 23:01:45 | Clearinghouse Accepted → Insurance Accepted *(salió duplicada)* |
+| 02-06-2026 23:01:33 | Submitted → Clearinghouse Accepted |
+| 02-06-2026 13:22:34 | Ready to Submit (Electronic) → Submitted |
+| 02-06-2026 12:49:42 | To Annex AR → Ready to Submit (Electronic) |
+| 02-05-2026 20:01:07 | To Coding Team → To Annex AR |
+| 02-05-2026 13:03:00 | Insurance Rejected → To Coding Team |
+| 02-02-2026 23:09:49 | Clearinghouse Accepted → Insurance Rejected |
+| 02-02-2026 23:09:40 | Submitted → Clearinghouse Accepted |
+| 02-02-2026 11:03:01 | Ready to Submit (Electronic) → Submitted |
+| 02-02-2026 02:46:39 | Submitted → Ready to Submit (Electronic) |
+
+  → **Dos ciclos de envío confirmados**:
+  - Ciclo 1: Submitted el 02-02 11:03 → Clearinghouse Accepted el 02-02 23:09 → Insurance Rejected.
+  - Ciclo 2: Submitted el 02-06 13:22 → Clearinghouse Accepted el 02-06 23:01 → Insurance Accepted.
+
+  La decisión "¿primera o última?" es real. Mientras se decide: **mostrar la última y guardar la primera**.
+- **Log Type = Claim Submission** del claim 65: 02-06-2026 13:22:34 (×2), 02-02-2026 11:03:03, **01-14-2026 03:02:22, 11-25-2025 02:04:20**. Las dos últimas no se ven en el log de estados; probablemente son los envíos en papel que mencionan las Billing Notes.
+  - **Propuesta:** usar *Claim Submission* como fuente principal de la fecha de envío y *Claim Status* como respaldo.
+  - **[Pendiente]** La redacción real de la descripción, que el probe ocultó.
+
+**4. Tiempo:** unos 12 s por claim en la operación normal y 21,6 s con el probe (ver la sección 8).
+
+**5. Zona horaria del navegador del bot:** UTC. Esto **no** dice en qué zona guarda eCW las horas del log. **[Pendiente]**
+
+### 14.2 Fallas del probe que hay que corregir antes de construir
+
+| # | Falla | Efecto | Qué hacer |
+|---|---|---|---|
+| F1 | `scope keys of a row: []`: no leyó los datos de las filas de la lista | Revisó **1 claim en vez de 4** (no pudo tomar los 3 de la lista). Contradice que Denials lea `claimNo` / `claimStatus` del scope | Revisar cómo lee las filas `read_all_pages` de Denials y usar ese mismo método; si es texto de celdas, leer la celda STATUS completa (atributo `title` o `textContent`) |
+| F2 | No detectó el paginador de Billing Logs (`pager: ""`, `total: ""`) | Leyó **11 filas de 15**; le faltó la página 2 | Ubicar el pie de la ventana Billing Logs ("Total Counts : N", "Page x of y", Next, "No. of Results") dentro del modal; subir "No. of Results" al máximo y paginar |
+| F3 | Fila duplicada (23:01:45 dos veces) | Riesgo de contar doble | Eliminar duplicados por (fecha y hora, descripción) y revisar si el selector de filas captura una fila fija o clonada |
+| F4 | `logs_close: no close` | No cerró Billing Logs con su ✕ (Cancel sí funcionó) | Ubicar la ✕ del modal Billing Logs |
+| F5 | La pestaña Account no cambió al hacer click (Claim siguió activa) | No se pudo comparar Claim contra Account | No es bloqueante: usar Claim |
