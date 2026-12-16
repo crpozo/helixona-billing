@@ -1,0 +1,9 @@
+[Unit]
+Description=Helixona — queue the weekly check reconciliation (Reconcile all checks) for the EOB bot
+After=network.target helixona-dashboard.service
+
+[Service]
+Type=oneshot
+# The same task the "Reconcile all checks" card on the dashboard sends. Reads only.
+ExecStart=/usr/bin/curl -sS -X POST http://127.0.0.1:5050/api/send-task -H 'Content-Type: application/json' \
+    -d '{"bot": "eob", "task_type": "check_reconcile", "since": "07/01/2025", "blue_shield": true, "limit_checks": 0, "check_eft": "", "copies": true, "limit_files": 0, "ecw": true, "era": true}'

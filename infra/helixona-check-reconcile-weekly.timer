@@ -1,0 +1,9 @@
+[Unit]
+Description=Weekly check reconciliation, Sundays at 6:00 pm California time
+
+[Timer]
+OnCalendar=Sun *-*-* 18:00:00 America/Los_Angeles
+Persistent=true
+
+[Install]
+WantedBy=timers.target

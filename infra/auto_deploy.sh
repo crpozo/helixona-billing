@@ -89,13 +89,15 @@ OWNER=${OWNER:-$($SYSTEMCTL show -p User --value helixona-dashboard 2>/dev/null 
 [ -n "${OWNER:-}" ] && id "$OWNER" >/dev/null 2>&1 && chown -R "$OWNER": "$LIVE" --no-dereference 2>/dev/null || true
 for f in setup_denials_host.sh vnc_use_pin.sh auto_deploy.sh; do [ -f "$stage/infra/$f" ] && cp "$stage/infra/$f" "$LIVE/$f"; done
 for u in helixona-agent-eob helixona-agent-denials helixona-agent-priority helixona-agent-reminders helixona-agent-posting helixona-agent-encounters \
-         helixona-unlocked-notes helixona-unlocked-notes-weekly helixona-autodeploy; do
+         helixona-unlocked-notes helixona-unlocked-notes-weekly helixona-check-reconcile-weekly helixona-autodeploy; do
   [ -f "$stage/infra/$u.service" ] && cp "$stage/infra/$u.service" "$UNITS/$u.service"
   [ -f "$stage/infra/$u.timer" ] && cp "$stage/infra/$u.timer" "$UNITS/$u.timer"
 done
 # With the PIN at the screens' door, the old VNC password line has no use.
 if grep -qs vnc_pin_auth "$UNITS"/novnc*.service; then sed -i '/^VNC_PASSWORD=/d' "$LIVE/.env" 2>/dev/null || true; fi
 $SYSTEMCTL daemon-reload
+# The weekly check reconciliation (Sundays 6 pm California): a timer that is new on this host is switched on once.
+$SYSTEMCTL is-enabled --quiet helixona-check-reconcile-weekly.timer 2>/dev/null || $SYSTEMCTL enable --now helixona-check-reconcile-weekly.timer || say "⚠️ could not switch on the weekly check reconciliation timer"
 for s in helixona-agent helixona-agent-resub helixona-agent-eob helixona-agent-denials helixona-agent-priority \
          helixona-agent-reminders helixona-agent-posting helixona-agent-encounters helixona-dashboard; do
   $SYSTEMCTL restart "$s" || say "⚠️ could not restart $s"
