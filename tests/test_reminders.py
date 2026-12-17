@@ -562,7 +562,7 @@ class Wiring(unittest.TestCase):
         os.environ.setdefault('SQS_QUEUE_URL', 'https://sqs.test/q')
         import dashboard
         h = dashboard.DASHBOARD_HTML
-        self.assertIn('--bg:#fdfcfa;', h)
+        self.assertIn('--bg:#ffffff;', h)
         self.assertIn(':root[data-theme="dark"]{', h)
         self.assertIn('id="theme-btn"', h)
         self.assertIn("localStorage.getItem('hx_theme') === 'dark'", h)

@@ -172,12 +172,13 @@ def _from_this_host():
 PIN_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Helixona · Enter PIN</title>
 <style>
-body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0d1117;color:#e6edf3;font:15px system-ui,-apple-system,Segoe UI,sans-serif}
-form{background:#161b22;border:1px solid #30363d;border-radius:14px;padding:30px 28px;width:min(320px,86vw);text-align:center}
-h1{font-size:18px;margin:0 0 6px}p{color:#8b949e;font-size:13px;margin:0 0 18px}
-input{width:100%;box-sizing:border-box;font-size:26px;letter-spacing:.5em;text-align:center;padding:12px;border-radius:10px;border:1px solid #30363d;background:#0d1117;color:#e6edf3}
-button{margin-top:14px;width:100%;padding:12px;border:0;border-radius:10px;background:#d4b572;color:#111;font-weight:700;font-size:15px;cursor:pointer}
-.err{color:#f85149;font-size:13px;margin-top:12px;min-height:18px}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#ffffff;color:#1d1b18;font:15px system-ui,-apple-system,Segoe UI,sans-serif}
+form{background:#ffffff;border:1px solid #e8e8e8;border-radius:14px;padding:30px 28px;width:min(320px,86vw);text-align:center;box-shadow:0 1px 2px rgba(15,23,42,.06),0 4px 14px rgba(15,23,42,.05)}
+h1{font-size:18px;margin:0 0 6px}p{color:#7b756d;font-size:13px;margin:0 0 18px}
+input{width:100%;box-sizing:border-box;font-size:26px;letter-spacing:.5em;text-align:center;padding:12px;border-radius:10px;border:1px solid #d9d9d9;background:#ffffff;color:#1d1b18}
+input:focus{outline:2px solid rgba(154,120,54,.25);border-color:#9a7836}
+button{margin-top:14px;width:100%;padding:12px;border:0;border-radius:10px;background:#9a7836;color:#ffffff;font-weight:700;font-size:15px;cursor:pointer}
+.err{color:#c81e1e;font-size:13px;margin-top:12px;min-height:18px}
 </style></head><body>
 <form method="post" action="/pin" autocomplete="off">
 <h1>Helixona Billing</h1><p>Enter the PIN to continue</p>
@@ -461,13 +462,13 @@ DASHBOARD_HTML = """
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;500;600;700&family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 :root{
-  --bg:#fdfcfa;--bg2:#faf8f4;--panel:#ffffff;--panel2:#f6f3ee;--card:#ffffff;--card2:#f6f3ee;
-  --bdr:#e8e3da;--bdr2:#d6cfc3;
+  --bg:#ffffff;--bg2:#ffffff;--panel:#ffffff;--panel2:#f7f7f7;--card:#ffffff;--card2:#f7f7f7;
+  --bdr:#e8e8e8;--bdr2:#d9d9d9;
   --accent:#9a7836;--accent2:#7d6029;--accent-glow:rgba(154,120,54,.14);
   --vio:#6d28d9;--vio2:#7c3aed;--vio3:#5b21b6;--viod:#6d28d9;
   --success:#0f8a5f;--warning:#b45309;--bad:#c81e1e;--info:#1d4ed8;
   --text-primary:#1d1b18;--text-secondary:#55504a;--text-muted:#7b756d;--text-dim:#a39c92;
-  --border:#e8e3da;--thead:transparent;--shadow:0 1px 2px rgba(15,23,42,.06),0 4px 14px rgba(15,23,42,.05);
+  --border:#e8e8e8;--thead:transparent;--shadow:0 1px 2px rgba(15,23,42,.06),0 4px 14px rgba(15,23,42,.05);
   color-scheme:light;
 }
 :root[data-theme="dark"]{
@@ -923,6 +924,49 @@ body.rail-open .main > .task-panel{transform:none;box-shadow:-18px 0 50px rgba(3
 @media (prefers-reduced-motion:reduce){.main > .task-panel{transition:none}}
 @media(max-width:900px){.shell{padding:8px 16px 50px}.subtab{padding:14px 14px}.kpi{padding:0 22px}.kpi.note{margin-left:0;border-left:0;padding-left:4px;flex-basis:100%;margin-top:14px}.rem-bar input[type=search]{width:150px}}
 /* run status: a dot on each tab, one line in the Run panel, a small notice */
+.tabbar{display:flex;align-items:stretch;gap:4px;border-bottom:1px solid var(--bdr);margin-bottom:34px;padding:0 6px;position:relative}
+.tabbar .subtabs{flex:0 1 auto;min-width:0;overflow:hidden;border-bottom:0;margin-bottom:-1px;padding:0;flex-wrap:nowrap;gap:0}
+.tabbar .subtab{flex:0 1 auto;min-width:150px;max-width:250px;padding:16px 10px 17px 18px;gap:9px}
+@media(max-width:700px){.tabbar .subtab{min-width:0;max-width:none}}
+.tabbar .subtab > span:first-of-type{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.tabbar .subtab[hidden],.tabbar .subtab.over{display:none}
+.tabbar .subtab:focus-visible{outline:2px solid var(--accent);outline-offset:-3px;border-radius:6px}
+.tabbar .subtab .run-dot{order:2}
+.tab-x{order:3;flex:none;width:22px;height:22px;border:0;border-radius:6px;background:none;color:var(--text-dim);font-size:16px;line-height:1;cursor:pointer;padding:0;margin-left:2px}
+.tab-x:hover,.tab-x:focus-visible{background:var(--card2);color:var(--text-primary);outline:none}
+.tabbar-btn{flex:none;align-self:center;display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 12px;border:1px solid var(--bdr);border-radius:9px;background:var(--card);color:var(--text-primary);font:500 14px 'Inter',sans-serif;cursor:pointer;position:relative;white-space:nowrap}
+.tabbar-btn:hover,.tabbar-btn[aria-expanded="true"]{border-color:var(--accent);color:var(--accent)}
+.tabbar-btn.sq{width:36px;padding:0;justify-content:center;font-size:18px;border-color:transparent;color:var(--text-secondary)}
+.tabbar-btn.sq:hover{border-color:var(--bdr);background:var(--card2)}
+.tabbar-btn[hidden]{display:none}
+.tab-badge{min-width:18px;height:18px;border-radius:9px;background:var(--accent);color:#fff;font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;padding:0 5px}
+.tab-badge[hidden]{display:none}
+.tabbar .pop{left:6px;right:auto;min-width:320px;max-width:min(420px,94vw);max-height:min(70vh,560px);overflow:auto;padding:10px;gap:4px}
+.tabbar .pop.end{left:auto;right:6px;min-width:230px}
+.tabbar .pop[hidden]{display:none}
+.tabbar .pop input[type=search]{width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid var(--bdr2);border-radius:8px;background:var(--card);color:var(--text-primary);font-size:13px;margin-bottom:6px}
+.bots-group{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--text-muted);font-weight:600;padding:10px 8px 4px}
+.bots-item{display:flex;align-items:center;gap:10px;width:100%;padding:9px 8px;border:0;border-radius:8px;background:none;color:var(--text-primary);font:400 14px 'Inter',sans-serif;cursor:pointer;text-align:left}
+.bots-item:hover,.bots-item:focus-visible{background:var(--card2);outline:none}
+.bots-item .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bots-item .op{font-size:11px;color:var(--text-muted)}
+.bots-empty{padding:14px 8px;color:var(--text-muted);font-size:13px}
+.st-dot{width:8px;height:8px;border-radius:50%;flex:none;background:#c9c9c9}
+.st-dot.running{background:var(--success)}
+.st-dot.bad{background:#f59e0b}
+.page-area{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--text-muted);font-weight:600;margin-bottom:8px}
+#allbots-home{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;padding:6px 6px 40px}
+#allbots-home[hidden]{display:none}
+#allbots-home h2{grid-column:1/-1;font:600 28px 'Playfair Display',serif;margin:0 0 2px;color:var(--text-primary)}
+#allbots-home .hint{grid-column:1/-1;color:var(--text-secondary);font-size:15px;margin:0 0 10px}
+#allbots-home .bots-group{grid-column:1/-1;padding:8px 0 0}
+.bot-card{display:flex;flex-direction:column;gap:8px;padding:16px;border:1px solid var(--bdr);border-radius:12px;background:var(--card);cursor:pointer;text-align:left;font:inherit;color:var(--text-primary)}
+.bot-card:hover,.bot-card:focus-visible{border-color:var(--accent);outline:none}
+.bot-card .top{display:flex;align-items:center;gap:10px;font:600 16px 'Playfair Display',serif}
+.bot-card .top .st-dot{margin-left:auto}
+.bot-card .sub{font-size:13px;color:var(--text-secondary)}
+.bot-card .last{font-size:12px;color:var(--text-muted)}
+body[data-home] .shell > :not(.tb):not(.tabbar):not(#allbots-home){display:none !important}
 .run-dot{width:8px;height:8px;border-radius:50%;flex:none;display:none}
 .run-dot.running{display:inline-block;background:#f59e0b;animation:runpulse 1.4s ease-in-out infinite}
 .run-dot.done{display:inline-block;background:var(--success)}
@@ -1037,7 +1081,16 @@ body.rail-open .main > .task-panel{transform:none;box-shadow:-18px 0 50px rgba(3
     </div>
 
     <!-- BOT TABS -->
-    <div class="subtabs" id="bot-tabs">
+    <div class="tabbar" id="tabbar">
+      <button class="tabbar-btn" id="allbots-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="allbots-menu" onclick="toggleAllBots()">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg>
+        <span>All bots</span><span aria-hidden="true">▾</span><span class="tab-badge" id="allbots-count" hidden></span>
+      </button>
+      <div class="pop" id="allbots-menu" hidden>
+        <input type="search" id="allbots-search" placeholder="Search a bot…" aria-label="Search a bot" oninput="renderAllBots()">
+        <div id="allbots-list"></div>
+      </div>
+    <div class="subtabs" id="bot-tabs" role="tablist" aria-label="Open bots">
       <div class="subtab on" data-bot="submissions" onclick="setActiveBot('submissions')">📋 Intake · Blue Shield Submissions</div>
       <div class="subtab" data-bot="resubmissions" onclick="setActiveBot('resubmissions')">🩺 Follow-up · Blue Shield Resubmissions</div>
       <div class="subtab" data-bot="eob" onclick="setActiveBot('eob')">🧾 Remittance · Checks</div>
@@ -1049,9 +1102,15 @@ body.rail-open .main > .task-panel{transform:none;box-shadow:-18px 0 50px rgba(3
       <div class="subtab" data-bot="claimlogs" onclick="setActiveBot('claimlogs')">📮 Submission · Submission monitor (B02)</div>
       <div class="subtab" data-bot="surveillance" onclick="setActiveBot('surveillance')">🛰️ Surveillance · Open claim surveillance (B04)</div>
     </div>
+      <button class="tabbar-btn sq" id="tab-add" type="button" aria-label="Open a bot" title="Open a bot" onclick="toggleAllBots()">+</button>
+      <button class="tabbar-btn sq" id="tab-more" type="button" aria-haspopup="true" aria-expanded="false" aria-label="More open tabs" title="More open tabs" onclick="toggleTabMore()" hidden>⋯</button>
+      <div class="pop end" id="tab-more-menu" hidden></div>
+    </div>
+    <div id="allbots-home" hidden></div>
 
     <div class="page-head" id="page-head">
       <div>
+        <div class="page-area" id="page-area"></div>
         <h1 id="page-title">Billing Agent</h1>
         <div class="page-sub" id="page-sub"></div>
         <div id="run-state-top" class="run-state" hidden></div>
@@ -2056,15 +2115,187 @@ window.scrollToEl = function(sel){
         const vncPw = () => VNC_PW ? '&password=' + encodeURIComponent(VNC_PW) : '';
         const BOT_NAMES = {{ bot_names | tojson }};
         renderActions(window.activeBot);
+        // ── Tabs that open and close, like a browser's (2026-12-17). Ten bots
+        // did not fit in one row, and more are coming. "All bots" lists every
+        // bot; the bar holds only the ones that are open. Closing a tab takes
+        // it off the bar and nothing else: the bot is not stopped or changed.
+        const TAB_GROUPS = [['Claims', ['submissions', 'resubmissions', 'denials', 'priority', 'claimlogs', 'surveillance']],
+            ['Payments', ['eob', 'posting']], ['Patients', ['reminders']], ['Encounters', ['encounters']]];
+        const TABS_KEY = 'hx_tabs', TABS_DEFAULT = ['submissions', 'denials', 'claimlogs'];
+        const allBots = () => { const seen = TAB_GROUPS.flatMap(g => g[1]).filter(b => b in BOT_NOVNC); return seen.concat(Object.keys(BOT_NOVNC).filter(b => !seen.includes(b))); };
+        const botGroups = () => { const rest = Object.keys(BOT_NOVNC).filter(b => !TAB_GROUPS.some(g => g[1].includes(b)));
+            return TAB_GROUPS.map(g => [g[0], g[1].filter(b => b in BOT_NOVNC)]).concat(rest.length ? [['Other', rest]] : []).filter(g => g[1].length); };
+        const areaOf = bot => (botGroups().find(g => g[1].includes(bot)) || ['Other'])[0];
+        function loadTabs() {
+            let st = null;
+            try { st = JSON.parse(localStorage.getItem(TABS_KEY) || 'null'); } catch (e) { st = null; }
+            if (!st || !Array.isArray(st.open)) st = { open: TABS_DEFAULT.slice(), active: TABS_DEFAULT[0] };
+            st.open = st.open.filter((b, i, a) => b in BOT_NOVNC && a.indexOf(b) === i);
+            if (!st.open.includes(st.active)) st.active = st.open[0] || '';
+            return st;
+        }
+        let tabsState = loadTabs();
+        function saveTabs() { try { localStorage.setItem(TABS_KEY, JSON.stringify(tabsState)); } catch (e) {} }
+        // "#submission" as well as "#claimlogs": a link may use the bot's name.
+        function botFromHash() {
+            const h = decodeURIComponent((location.hash || '').slice(1)).toLowerCase();
+            if (!h) return '';
+            if (h in BOT_NOVNC) return h;
+            return Object.keys(BOT_NAMES).find(b => String(BOT_NAMES[b] || '').toLowerCase().split(' ').join('-') === h || String(BOT_NAMES[b] || '').toLowerCase() === h) || '';
+        }
+        function setHash(bot) { try { history.replaceState(null, '', bot ? '#' + bot : location.pathname + location.search); } catch (e) {} }
+        function openTab(bot) { closePops(); setActiveBot(bot); const t = document.querySelector('#bot-tabs .subtab[data-bot="' + bot + '"]'); if (t) t.focus(); }
+        function closeTab(bot) {
+            const i = tabsState.open.indexOf(bot);
+            if (i < 0) return;
+            tabsState.open.splice(i, 1);
+            if (tabsState.active === bot || !tabsState.open.includes(tabsState.active)) {
+                const next = tabsState.open[i] || tabsState.open[i - 1] || '';
+                tabsState.active = next;
+                saveTabs();
+                if (next) setActiveBot(next); else showHome();
+                return;
+            }
+            saveTabs();
+            layoutTabs();
+        }
+        function showHome() {
+            tabsState.active = '';
+            saveTabs();
+            document.body.setAttribute('data-home', '1');
+            setHash('');
+            layoutTabs();
+            renderHome();
+        }
+        function statusOf(bot) {
+            const s = (typeof runNow !== 'undefined' && runNow[bot]) || null;
+            if (s && s.state === 'running') return ['running', 'Running'];
+            if (s && typeof runUnseen === 'function' && runUnseen(bot, s) && runBad(s)) return ['bad', 'Finished with errors'];
+            return ['', 'Idle'];
+        }
+        function botLine(bot, tag) {
+            const st = statusOf(bot), open = tabsState.open.includes(bot);
+            return '<' + tag + ' class="bots-item" type="button" data-open-bot="' + bot + '">' + svgIcon(TAB_ICONS[bot] || '')
+                + '<span class="nm">' + (BOT_NAMES[bot] || bot) + '</span>' + (open ? '<span class="op">open</span>' : '')
+                + '<span class="st-dot ' + st[0] + '" title="' + st[1] + '"></span></' + tag + '>';
+        }
+        function renderAllBots() {
+            const list = document.getElementById('allbots-list'), box = document.getElementById('allbots-search');
+            if (!list) return;
+            const q = (box ? box.value : '').trim().toLowerCase();
+            const hit = b => !q || [BOT_NAMES[b], b, (PAGES[b] || [])[0], (PAGES[b] || [])[1]].join(' ').toLowerCase().includes(q);
+            const html = botGroups().map(g => { const bots = g[1].filter(hit); return bots.length ? '<div class="bots-group">' + g[0] + '</div>' + bots.map(b => botLine(b, 'button')).join('') : ''; }).join('');
+            list.innerHTML = html || '<div class="bots-empty">No bot matches.</div>';
+        }
+        function renderHome() {
+            const home = document.getElementById('allbots-home');
+            if (!home) return;
+            const on = document.body.hasAttribute('data-home');
+            home.hidden = !on;
+            if (!on) return;
+            home.innerHTML = '<h2>All bots</h2><p class="hint">No tab is open. Open a bot to see its page; closing a tab never stops a bot.</p>'
+                + botGroups().map(g => '<div class="bots-group">' + g[0] + '</div>' + g[1].map(b => {
+                    const st = statusOf(b), s = (typeof runNow !== 'undefined' && runNow[b]) || null;
+                    const last = s ? runHeadline(s) + ' · ' + runSub(s) : 'No run recorded yet';
+                    return '<button class="bot-card" type="button" data-open-bot="' + b + '"><span class="top">' + svgIcon(TAB_ICONS[b] || '') + '<span>' + (BOT_NAMES[b] || b) + '</span><span class="st-dot ' + st[0] + '" title="' + st[1] + '"></span></span>'
+                        + '<span class="sub">' + ((PAGES[b] || [])[1] || '') + '</span><span class="last">' + runEsc(last) + '</span></button>';
+                }).join('')).join('');
+        }
+        function closePops() {
+            for (const id of ['allbots-menu', 'tab-more-menu']) { const m = document.getElementById(id); if (m) m.hidden = true; }
+            for (const id of ['allbots-btn', 'tab-more']) { const b = document.getElementById(id); if (b) b.setAttribute('aria-expanded', 'false'); }
+        }
+        function toggleAllBots(force) {
+            const menu = document.getElementById('allbots-menu'), btn = document.getElementById('allbots-btn');
+            const open = force === undefined ? menu.hidden : !!force;
+            closePops();
+            if (!open) return;
+            menu.hidden = false; btn.setAttribute('aria-expanded', 'true');
+            const box = document.getElementById('allbots-search'); if (box) { box.value = ''; }
+            renderAllBots();
+            if (box) box.focus();
+        }
+        function toggleTabMore() {
+            const menu = document.getElementById('tab-more-menu'), btn = document.getElementById('tab-more');
+            const open = menu.hidden;
+            closePops();
+            if (!open) return;
+            menu.hidden = false; btn.setAttribute('aria-expanded', 'true');
+            const first = menu.querySelector('.bots-item'); if (first) first.focus();
+        }
+        // Which tabs show: the open ones, in the order they were opened. When
+        // they do not fit even shrunk, the last ones — never the active one —
+        // go to the "⋯" menu. One row, no sideways scroll.
+        function layoutTabs() {
+            const bar = document.getElementById('bot-tabs');
+            if (!bar) return;
+            const tabs = Array.from(bar.querySelectorAll('.subtab')), active = document.body.hasAttribute('data-home') ? '' : tabsState.active;
+            for (const b of tabsState.open) { const t = tabs.find(x => x.dataset.bot === b); if (t) bar.appendChild(t); }
+            for (const t of tabs) {
+                const open = tabsState.open.includes(t.dataset.bot), on = t.dataset.bot === active;
+                t.hidden = !open; t.classList.remove('over'); t.classList.toggle('on', on);
+                t.setAttribute('role', 'tab'); t.setAttribute('aria-selected', on ? 'true' : 'false'); t.tabIndex = on ? 0 : -1;
+            }
+            const shown = () => tabs.filter(t => !t.hidden && !t.classList.contains('over'));
+            const over = [];
+            const narrow = window.matchMedia && window.matchMedia('(max-width: 700px)').matches;
+            if (narrow) { for (const t of shown()) if (t.dataset.bot !== active) { t.classList.add('over'); over.push(t.dataset.bot); } }
+            else {
+                for (let guard = 0; guard < 40 && bar.scrollWidth > bar.clientWidth + 1; guard++) {
+                    const cand = shown().filter(t => t.dataset.bot !== active).pop();
+                    if (!cand) break;
+                    cand.classList.add('over'); over.unshift(cand.dataset.bot);
+                }
+            }
+            if (!shown().some(t => t.tabIndex === 0) && shown()[0]) shown()[0].tabIndex = 0;
+            const more = document.getElementById('tab-more'), menu = document.getElementById('tab-more-menu');
+            if (more) more.hidden = !over.length;
+            if (menu) { menu.innerHTML = over.map(b => botLine(b, 'button')).join(''); if (!over.length) menu.hidden = true; }
+            bar.dataset.over = over.join(' ');
+            updateAllBotsCount();
+        }
+        // A bot that is not open and is running, or ended with errors: the
+        // "All bots" button counts it. Its tab is not opened for it.
+        function updateAllBotsCount() {
+            const badge = document.getElementById('allbots-count');
+            if (!badge) return;
+            const n = allBots().filter(b => !tabsState.open.includes(b) && statusOf(b)[0]).length;
+            badge.hidden = !n; badge.textContent = n || '';
+            badge.title = n ? n + ' bot(s) that are not open are running or ended with errors' : '';
+        }
+        document.addEventListener('click', ev => {
+            const pick = ev.target.closest('[data-open-bot]');
+            if (pick) { openTab(pick.dataset.openBot); return; }
+            if (!ev.target.closest('.tabbar .pop, #allbots-btn, #tab-add, #tab-more')) closePops();
+        });
+        document.addEventListener('keydown', ev => { if (ev.key === 'Escape') closePops(); });
+        // The × of a tab, before the tab's own click.
+        document.getElementById('bot-tabs').addEventListener('click', ev => {
+            const x = ev.target.closest('.tab-x');
+            if (!x) return;
+            ev.stopPropagation(); ev.preventDefault();
+            closeTab(x.closest('.subtab').dataset.bot);
+        }, true);
+        // Left and right move between the tabs on the bar; Enter opens one.
+        document.getElementById('bot-tabs').addEventListener('keydown', ev => {
+            const tab = ev.target.closest('.subtab');
+            if (!tab || ev.target.closest('.tab-x')) return;
+            const row = Array.from(document.querySelectorAll('#bot-tabs .subtab')).filter(t => !t.hidden && !t.classList.contains('over'));
+            const i = row.indexOf(tab);
+            if (ev.key === 'ArrowRight' || ev.key === 'ArrowLeft') { ev.preventDefault(); const to = row[(i + (ev.key === 'ArrowRight' ? 1 : row.length - 1)) % row.length]; if (to) to.focus(); }
+            else if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); setActiveBot(tab.dataset.bot); tab.focus(); }
+            else if (ev.key === 'Home' && row[0]) { ev.preventDefault(); row[0].focus(); }
+            else if (ev.key === 'End' && row.length) { ev.preventDefault(); row[row.length - 1].focus(); }
+        });
+        window.addEventListener('resize', () => { clearTimeout(window._tabsResize); window._tabsResize = setTimeout(layoutTabs, 120); });
+        window.addEventListener('hashchange', () => { const b = botFromHash(); if (b && (b !== window.activeBot || document.body.hasAttribute('data-home'))) setActiveBot(b); });
         document.addEventListener('DOMContentLoaded', () => {
             try {
-                const want = (location.hash || '').slice(1);
-                if (want && want in BOT_NOVNC && want !== window.activeBot) setActiveBot(want); else renderShell(window.activeBot || 'submissions');
+                // A link to a bot opens it; else the tab that was active; else
+                // the first open one; with none open, the view of all bots.
+                const want = botFromHash() || tabsState.active || tabsState.open[0] || '';
+                if (want) setActiveBot(want); else { renderShell(window.activeBot || 'submissions'); showHome(); }
             } catch (e) { console.warn('shell', e); }
-        });
-        // In the read-only page the address follows the tab, so a page can be sent as a link.
-        document.getElementById('bot-tabs').addEventListener('click', ev => {
-            const tab = ev.target.closest('.subtab'); if (tab && VIEWER) { try { history.replaceState(null, '', '#' + tab.dataset.bot); } catch (e) {} }
         });
 
         // ── The page's frame: line icons on the tabs, a title with the two
@@ -2104,7 +2335,10 @@ window.scrollToEl = function(sel){
             document.querySelectorAll('#bot-tabs .subtab').forEach(tab => {
                 if (tab.dataset.shell) return;
                 const dot = tab.querySelector('.run-dot');
-                tab.innerHTML = svgIcon(TAB_ICONS[tab.dataset.bot] || '') + '<span>' + (BOT_NAMES[tab.dataset.bot] || tab.dataset.bot) + '</span>';
+                const name = BOT_NAMES[tab.dataset.bot] || tab.dataset.bot;
+                tab.innerHTML = svgIcon(TAB_ICONS[tab.dataset.bot] || '') + '<span>' + name + '</span>'
+                    + '<button class="tab-x" type="button" tabindex="-1" aria-label="Close ' + name + '" title="Close this tab (the bot keeps running)">×</button>';
+                tab.title = name;
                 if (dot) tab.appendChild(dot);
                 tab.dataset.shell = '1';
             });
@@ -2116,6 +2350,7 @@ window.scrollToEl = function(sel){
             const pg = PAGES[bot] || [BOT_NAMES[bot] || bot, '', null, null];
             const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
             set('page-title', pg[0]); set('page-sub', pg[1]);
+            set('page-area', 'Bots / ' + areaOf(bot));
             const acts = ACTIONS[bot] || [], box = document.getElementById('page-actions');
             const label = a => PAGE_LABELS[a.title] || a.title;
             if (box) box.innerHTML = VIEWER ? '' :
@@ -2142,7 +2377,8 @@ window.scrollToEl = function(sel){
             const el = document.getElementById(id); if (el) el.hidden = !el.hidden;
         }
         document.addEventListener('click', ev => {
-            if (ev.target.closest('.pop, .tb-menu')) return;
+            // The buttons of the tab bar open and close their own menus.
+            if (ev.target.closest('.pop, .tb-menu, #allbots-btn, #tab-add, #tab-more')) return;
             document.querySelectorAll('.pop, .tb-menu').forEach(p => { p.hidden = true; });
         });
         document.addEventListener('keydown', ev => {
@@ -2178,6 +2414,12 @@ window.scrollToEl = function(sel){
         function setActiveBot(bot) {
             if (!(bot in BOT_NOVNC)) bot = 'submissions';
             window.activeBot = bot;
+            if (!tabsState.open.includes(bot)) tabsState.open.push(bot);
+            tabsState.active = bot;
+            saveTabs();
+            document.body.removeAttribute('data-home');
+            renderHome();
+            setHash(bot);
             renderShell(bot);
             // Until this tab's own numbers arrive the headline says "loading":
             // it used to keep showing the previous tab's figures.
@@ -2189,10 +2431,8 @@ window.scrollToEl = function(sel){
             if (vnc) vnc.href = `http://54.189.175.233:${BOT_NOVNC[bot]}/vnc.html` + (VNC_PW ? '?autoconnect=true&resize=scale' + vncPw() : '');
             if (typeof syncLiveScreen === 'function') syncLiveScreen();
             if (typeof renderRunStatus === 'function') { try { renderRunStatus(); } catch (e) {} }
-            // Tab styling
-            document.querySelectorAll('#bot-tabs .subtab').forEach(el => {
-                el.classList.toggle('on', el.dataset.bot === bot);
-            });
+            // Tab styling: which are on the bar, which is the active one.
+            layoutTabs();
             // Show/hide task-type optgroups + options
             document.querySelectorAll('#task-type [data-bot]').forEach(el => {
                 const owners = (el.dataset.bot || '').split(/\s+/).filter(Boolean);
@@ -4567,6 +4807,7 @@ window.scrollToEl = function(sel){
                 dot.title = s && cls ? runHeadline(s) + ' · ' + runSub(s) : '';
             });
             document.title = (unseen ? '(' + unseen + ') ' : '') + BASE_TITLE;
+            try { updateAllBotsCount(); renderHome(); if (!document.getElementById('allbots-menu').hidden) renderAllBots(); } catch (e) {}
             const el = document.getElementById('run-state'), s = runNow[window.activeBot || 'submissions'];
             if (!el) return;
             if (!s) { el.hidden = true; const t0 = document.getElementById('run-state-top'); if (t0) t0.hidden = true; return; }
