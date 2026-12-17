@@ -179,5 +179,160 @@ class TheCheckOnlyReads(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(ROOT, 'docs', 'b09', 'B09 - Implementation Spec.md')))
 
 
+class FakeTable(P.FakeTable):
+    def delete_item(self, Key):
+        self.items.pop(Key['item_id'], None)
+
+
+def aws_with(reviews, checks=None, ledger=None):
+    """An AWS client whose tables are fakes: the B06's, the B09's, the ledger."""
+    from src.reimbursement import run
+    b06t, mine, led = FakeTable(), checks or FakeTable(), FakeTable()
+    for cid, r in reviews.items():
+        b06t.put_item(Item={'item_id': f'claim#{cid}', **r})
+    for cid, c in (ledger or {}).items():
+        led.put_item(Item={'item_id': f'claim#{cid}', 'claim_id': cid, **c})
+    aws = mock.Mock()
+    aws.dynamodb.Table.side_effect = lambda name: {b06.TABLE: b06t, run.TABLE: mine, 'helixona-claim-ledger': led}[name]
+    aws.dynamodb.tables.all.return_value = [mock.Mock(**{'name': run.TABLE})]
+    aws.dynamodb.tables.all.return_value[0].name = run.TABLE
+    return aws, b06t, mine
+
+
+class TheRun(unittest.TestCase):
+    def setUp(self):
+        from src.reimbursement import run
+        self.run = run
+        self.reviews = {'136': C136, '2524': C2524, '4886': C4886}
+
+    def test_the_three_claims_named(self):
+        aws, b06t, mine = aws_with(self.reviews, ledger={'136': {'status': 'Partial Payment', 'payer': 'Blue Shield of California'}})
+        out = self.run.run_reimbursement(aws, {'claims': ['136', '2524', '4886', '77'], 'named_only': True})
+        self.assertEqual(out['counts'], {rules.SHOULD_FIGHT: 1, rules.FULL_DENIAL: 2, rules.NO_PAYER_DATA: 1})
+        it = mine.items['claim#136']
+        self.assertEqual((it['result'], it['flags'], it['pct_allowed'], it['pct_paid'], it['payer_claim']), (rules.SHOULD_FIGHT, [rules.FLAG_UNDER_50], '22.7', '2.1', 'X00000577002'))
+        self.assertEqual((it['billed'], it['allowed'], it['paid'], it['payment_in_ecw'], it['ecw_status']), (288250, 65556, 6029, True, 'Partial Payment'))
+        self.assertEqual(mine.items['claim#77']['result'], rules.NO_PAYER_DATA, 'not looked up by the B06: no data — the B09 does not go to the portal')
+        self.assertIn('B06 · Read only these claims', mine.items['claim#77']['why'])
+        self.assertEqual(b06t.items['claim#136']['outcome'], 'DENIED_LINES', "the B06's own rows are not touched")
+        self.assertNotIn('Roe', json.dumps(mine.items, default=str))
+        self.assertEqual(self.run.run_reimbursement(aws, {'named_only': True}), {'ok': False, 'reason': 'no claim number was given'})
+
+    def test_a_batch_takes_what_is_finalized_and_not_checked_yet(self):
+        waiting = {**C136, 'payer_status': 'IN PROCESS'}
+        other = {**C136, 'payer': 'Aetna'}
+        gone = {'payer': 'Blue Shield of California', 'outcome': 'NOT_FOUND_IN_PORTAL', 'why': 'none found'}
+        reviews = {**self.reviews, '50': waiting, '51': other, '52': gone}
+        aws, _, mine = aws_with(reviews)
+        out = self.run.run_reimbursement(aws, {})
+        self.assertEqual(sorted(out['claims']), ['136', '2524', '4886'])
+        self.assertIn('1 another payer', mine.items['_run']['steps']['claims'])
+        self.assertIn('2 not finalized or not found by the B06', mine.items['_run']['steps']['claims'])
+        # Again: nothing new to check.
+        self.assertEqual(self.run.run_reimbursement(aws, {})['claims'], [])
+        # The payer finalized another claim for 136 since: checked again.
+        aws2, b06t, _ = aws_with({**self.reviews, '136': {**C136, 'payer_claim': 'X00000577003', 'processed': '2026-12-10'}}, checks=mine)
+        self.assertEqual(self.run.run_reimbursement(aws2, {})['claims'], ['136'])
+        self.assertEqual(sorted(self.run.run_reimbursement(aws2, {'redo': True})['claims']), ['136', '2524', '4886'], 'redo: all of them, after the lists change')
+
+    def test_a_persons_word_stays_with_the_check_it_was_given_on(self):
+        aws, _, mine = aws_with(self.reviews)
+        self.run.run_reimbursement(aws, {'claims': ['136']})
+        self.run.decide(mine, '136', 'no_fight', 'user a')
+        self.run.run_reimbursement(aws, {'claims': ['136']})
+        self.assertEqual((mine.items['claim#136']['human'], mine.items['claim#136']['decided_by']), (rules.NO_FIGHT, 'user a'))
+        aws2, _, _ = aws_with({'136': {**C136, 'payer_claim': 'X00000577003', 'processed': '2026-12-10'}}, checks=mine)
+        self.run.run_reimbursement(aws2, {'claims': ['136']})
+        self.assertNotIn('human', mine.items['claim#136'])
+        self.assertEqual(mine.items['claim#136']['history'][0]['human'], rules.NO_FIGHT)
+
+    def test_deciding_only_records(self):
+        aws, _, mine = aws_with(self.reviews)
+        self.run.run_reimbursement(aws, {'claims': ['136', '2524', '77']})
+        got = self.run.decide(mine, '136', 'should_fight', 'user a')
+        self.assertEqual((got['human'], mine.items['claim#136']['result']), (rules.SHOULD_FIGHT, rules.SHOULD_FIGHT), "the bot's result stays beside it")
+        self.assertEqual(self.run.decide(mine, '2524', 'should_fight', 'user a')['human'], rules.SHOULD_FIGHT, 'a person may send a full denial to the fight list')
+        self.assertEqual(self.run.decide(mine, '136', 'clear', 'user a')['human'], '')
+        for cid, act in (('77', 'no_fight'), ('999', 'no_fight'), ('136', 'appeal')):
+            with self.assertRaises(ValueError):
+                self.run.decide(mine, cid, act, 'user a')
+        src = open(os.path.join(ROOT, 'src', 'reimbursement', 'run.py'), encoding='utf-8').read().split('"""', 2)[2]
+        for word in ('get_page', 'BrowserManager', 'login', 'portal.find', 'portal.search', 'import portal', 'ecw_credentials', 'sqs', 'send_message', 'open_claim'):
+            self.assertNotIn(word, src)
+        self.assertIs(self.run.WRITES_TO_ECW, False)
+        self.assertIs(self.run.WRITES_TO_PORTAL, False)
+        main = open(os.path.join(ROOT, 'src', 'main.py'), encoding='utf-8').read()
+        branch = main.split("elif task_type == 'reimbursement_review':", 1)[1].split('\n    elif task_type', 1)[0]
+        self.assertIn('run_reimbursement(aws_client, body)', branch)
+        self.assertNotIn('BrowserManager', branch)
+
+
+class TheTab(unittest.TestCase):
+    def setUp(self):
+        import dashboard
+        from src.reimbursement import run
+        self.d = dashboard
+        aws, _, self.t = aws_with({'136': C136, '2524': C2524, '4886': C4886, '60': {**C136, 'payer': 'United Healthcare'}})
+        run.run_reimbursement(aws, {'claims': ['136', '2524', '4886', '60', '77']})
+        p = mock.patch.object(dashboard, 'dynamodb', mock.Mock(Table=lambda name: self.t))
+        p.start()
+        self.addCleanup(p.stop)
+        dashboard._reimbursement_cache['data'] = None
+        self.c = dashboard.app.test_client()
+        self.here = {'REMOTE_ADDR': '127.0.0.1'}
+
+    def test_the_api(self):
+        data = self.c.get('/api/reimbursement?fresh=1', environ_base=self.here).get_json()
+        self.assertEqual(data['summary'], {'checked': 5, 'should_fight': 1, 'no_fight': 0, 'full_denial': 2, 'no_data': 1, 'other_payer': 1, 'to_look': 1, 'decided': 0, 'disagree': 0})
+        r = data['rows'][0]
+        self.assertEqual((r['claim_id'], r['billed'], r['allowed'], r['paid'], r['pct_allowed'], r['pct_paid'], r['processed']), ('136', '2882.50', '655.56', '60.29', 22.7, 2.1, '11/26/2026'))
+        self.assertEqual(r['j3490'][0], {'line': 2, 'is': 'vitamin C', 'billed': '900.00', 'allowed': '266.23', 'paid': '0.00', 'pct_allowed': 29.6, 'denied': False})
+        self.assertEqual((r['rule1']['pass'], r['rule2']['pass'], r['rule3']['pass'], r['admin_present']), (False, True, True, '96365 96367 96368 96375'))
+        self.assertEqual((data['threshold'], data['basis']), (0.5, 'allowed'))
+        self.assertNotIn('patient', json.dumps(data).lower())
+
+    def test_a_persons_decision_through_the_api(self):
+        r = self.c.post('/api/reimbursement/decision', json={'claim_id': '136', 'action': 'no_fight'}, environ_base=self.here)
+        self.assertEqual(r.get_json(), {'ok': True, 'claim_id': '136', 'human': rules.NO_FIGHT, 'written_anywhere_else': False})
+        sm = self.c.get('/api/reimbursement', environ_base=self.here).get_json()['summary']
+        self.assertEqual((sm['should_fight'], sm['no_fight'], sm['decided'], sm['disagree']), (0, 1, 1, 1), "the person's word counts, and the page sees it at once")
+        self.assertEqual(self.t.items['claim#136']['decided_by'], 'dashboard (PIN)')
+        self.assertTrue(self.t.items['claim#136']['decided_at'])
+        for bad in ({'claim_id': '77', 'action': 'no_fight'}, {'claim_id': '136', 'action': 'appeal'}, {'claim_id': 'x', 'action': 'no_fight'}):
+            self.assertEqual(self.c.post('/api/reimbursement/decision', json=bad, environ_base=self.here).status_code, 400)
+        fn = open(os.path.join(ROOT, 'dashboard.py'), encoding='utf-8').read().split('def api_reimbursement_decision():', 1)[1].split('\n@app.route', 1)[0]
+        self.assertNotIn('send_message', fn)
+
+    def test_whoever_only_looks_cannot_decide(self):
+        d = self.d
+        with mock.patch.object(d, 'VIEWER_PIN', '4321'), mock.patch.object(d, 'admin_key', return_value='k'):
+            c = d.app.test_client()
+            out = {'REMOTE_ADDR': '203.0.113.9'}
+            c.post('/pin', data={'pin': '4321'}, environ_base=out)
+            self.assertEqual(c.get('/api/reimbursement', environ_base=out).status_code, 200)
+            self.assertEqual(c.post('/api/reimbursement/decision', json={'claim_id': '136', 'action': 'no_fight'}, environ_base=out).status_code, 403)
+
+    def test_the_csv(self):
+        text = self.c.get('/api/reimbursement.csv', environ_base=self.here).get_data(as_text=True)
+        self.assertEqual(len(text.strip().splitlines()), 6)
+        one = self.c.get('/api/reimbursement.csv?show=should_fight', environ_base=self.here).get_data(as_text=True).strip().splitlines()
+        self.assertEqual(len(one), 2)
+        self.assertIn('FLAG_UNDER_50', one[1])
+        self.assertEqual(len(self.c.get('/api/reimbursement.csv?show=full_denial', environ_base=self.here).get_data(as_text=True).strip().splitlines()), 3)
+
+    def test_the_tab_is_in_payments(self):
+        h = self.d.DASHBOARD_HTML
+        self.assertIn("['Payments', ['eob', 'posting', 'reimbursement']]", h)
+        self.assertEqual(self.d.BOT_ROUTING['reimbursement']['name'], 'Reimbursement')
+        self.assertIn("title: 'B09 · Check these claims', task: 'reimbursement_review'", h)
+        self.assertIn('<option value="reimbursement_review" data-bot="reimbursement">', h)
+        for label in ("tile('should fight'", "tile('no fight'", "tile('full denial'", "tile('no data'", "tile('other payer'"):
+            self.assertIn(label, h)
+        self.assertIn("btn('should_fight', 'Should fight') + btn('no_fight', 'No fight')", h)
+        self.assertIn('only record a person\'s decision</strong> — nothing is written in eCW or in the portal', h)
+        names = os.listdir(os.path.join(ROOT, 'infra')) if os.path.isdir(os.path.join(ROOT, 'infra')) else os.listdir(ROOT)
+        self.assertFalse([n for n in names if 'reimbursement' in n], 'no service, no schedule')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -11731,6 +11731,17 @@ def process_message(message: dict, aws_client: AWSClient):
             if holder.get('manager'):
                 holder['manager'].stop()
 
+    elif task_type == 'reimbursement_review':
+        # B09, phase B09A: the reimbursement rules over what the B06 stored,
+        # kept for the "Reimbursement" tab (src/reimbursement/run.py,
+        # docs/b09). No browser, no portal, no eCW.
+        logger.info("═══ B09 — reimbursement and variance (no portal, no eCW) ═══")
+        from src.reimbursement.run import run_reimbursement
+        try:
+            run_reimbursement(aws_client, body)
+        except Exception as e:
+            logger.error(f"B09 run failed: {e}")
+
     elif task_type == 'reimbursement_check':
         # B09, phase 0: the three rules of the variance engine worked out on
         # what the B06 already stored (src/reimbursement/check.py, docs/b09).

@@ -26,7 +26,8 @@ CONFIG_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.pa
 DEFAULTS = {'threshold': 0.50, 'basis': 'allowed',
             'j3490': {'code': 'J3490', 'vitamin_c_amounts': ['900.00'], 'other_amounts': {'125.00': 'methylcobalamin', '40.00': 'B complex'}},
             'admin_codes': ['96365', '96366', '96367', '96368', '96375'], 'min_worth_fighting': '2.00',
-            'in_network': ['anthem', 'blue cross', 'medicare'], 'excluded': ['cigna'], 'cigna_threshold': 0.40, 'payers': ['blue shield']}
+            'in_network': ['anthem', 'blue cross', 'medicare'], 'excluded': ['cigna'], 'cigna_threshold': 0.40, 'payers': ['blue shield'],
+            'posted_statuses': ['Paid in Full', 'Partial Payment', 'Patient', 'Payment Posting']}
 
 SHOULD_FIGHT, NO_FIGHT = 'SHOULD_FIGHT', 'NO_FIGHT'
 FULL_DENIAL = 'FULL_DENIAL'                 # → B06 / B07; not counted as a variance
