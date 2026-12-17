@@ -262,18 +262,42 @@ class OnlyRead(unittest.TestCase):
         self.assertNotIn('value: ', portal.VALUES_JS, 'whether a value arrived is said, not the value')
 
     def test_the_ways_to_find_a_claim_and_their_order(self):
-        src = open(os.path.join(ROOT, 'src', 'payerstatus', 'probe.py'), encoding='utf-8').read()
-        ways = src.split('    ways = [', 1)[1].split(']\n    for how', 1)[0]
-        order = [ways.index(w) for w in ("'last name + first name + the date of service'", "'Patient number = eCW claim number + the date of service'",
+        src = open(os.path.join(ROOT, 'src', 'payerstatus', 'portal.py'), encoding='utf-8').read()
+        ways = src.split('    ways = [', 1)[1].split(']\n    found, tried', 1)[0]
+        # 2026-12-17, probe 4: Patient number = the eCW claim number found
+        # 4886 where the names did not, and types no name into the portal.
+        order = [ways.index(w) for w in ("'Patient number = eCW claim number + the date of service'", "'last name + first name + the date of service'",
                                          "'the date of service only", "days either side'", "no dates")]
-        self.assertEqual(order, sorted(order), 'the names first; the wider looks last')
-        from src.payerstatus import probe
-        self.assertEqual((probe.PATIENT_NUMBER_MIN, probe.WIDER_DAYS), (4, 7))
+        self.assertEqual(order, sorted(order), 'Patient number first; the wider looks last')
+        self.assertEqual((portal.PATIENT_NUMBER_MIN, portal.WIDER_DAYS), (4, 7))
         self.assertIn("{'member': cid} if len(cid) >= PATIENT_NUMBER_MIN else 'short'", ways)
         # Whatever the way, a row counts only if its date of service is the visit's.
-        self.assertIn('mine = portal.for_this_visit(got, want)', src)
+        self.assertIn('mine = for_this_visit(got, want)', src)
         self.assertIn("'date boxes when Search was pressed': ran.get('date boxes')", src)
         self.assertIn("'kind of date': ran.get('date kind')", src)
+
+    def test_which_way_finds_each_of_the_three_claims(self):
+        # 136 is too short for the Patient number box and is found by name;
+        # 2524 and 4886 by their own number, no name typed.
+        calls = []
+
+        def fake_search(page, start, end, **kw):
+            calls.append((start, end, sorted(kw)))
+            return {'ran': True, 'filled': [], 'arrived': {}, 'dates': '', 'why': ''}
+        rows = [row('X1', date(2026, 9, 29), ['adjusted'], '2222.50', '0.00', '1322.50', dos=date(2026, 1, 20))]
+        with mock.patch.object(portal, 'search', side_effect=fake_search), mock.patch.object(portal, 'read_results', return_value={'rows': rows, 'showing': 'Showing 1–1 of 1 claims', 'none': False}):
+            found, tried = portal.find(None, '2524', '01/20/2026', 'Roe', 'Mary')
+            self.assertEqual((found[0], calls), ('Patient number = eCW claim number + the date of service', [('01/20/2026', '01/20/2026', ['member'])]))
+            calls.clear()
+            found, tried = portal.find(None, '136', '01/20/2026', 'Roe', 'Mary')
+            self.assertEqual(calls, [('01/20/2026', '01/20/2026', ['first', 'last'])])
+            self.assertIn('not tried', tried[0]['result'])
+            self.assertNotIn('Roe', json.dumps(tried))
+        with mock.patch.object(portal, 'search', side_effect=fake_search), mock.patch.object(portal, 'read_results', return_value={'rows': [], 'showing': '', 'none': True}):
+            calls.clear()
+            found, tried = portal.find(None, '4886', '04/23/2026', 'Roe', 'Mary')
+            self.assertIsNone(found)
+            self.assertEqual([c[:2] for c in calls], [('04/23/2026', '04/23/2026')] * 3 + [('04/16/2026', '04/30/2026'), ('', '')])
 
     def test_the_dates_on_a_list_that_is_not_for_the_visit(self):
         got = {'rows': [row('X1', date(2026, 12, 17), [], '1.00', '0.00', '0.00', dos=date(2026, 1, 21)), row('X2', date(2026, 12, 17), [], '1.00', '0.00', '0.00', dos=date(2026, 1, 21)),

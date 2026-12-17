@@ -381,6 +381,19 @@ BOT_ROUTING = {
         'label': 'Open claim surveillance (B04)',
         'novnc_port': 6089 if SQS_URL_CLAIMLOGS else 6085,
     },
+    # Payer Status (B06, 2026-12): the payer's portal asked about the claims
+    # nobody worked in time, and a proposal for each — a note and a status a
+    # person approves or rejects. Phase A: nothing is written in eCW. Its
+    # tasks go where the reader's go, until it has a bot of its own.
+    'payerstatus': {
+        'queue_url': SQS_URL_CLAIMLOGS or SQS_URL_PRIORITY,
+        'service': 'helixona-agent-claimlogs' if SQS_URL_CLAIMLOGS else 'helixona-agent-priority',
+        'runs_as': 'claimlogs' if SQS_URL_CLAIMLOGS else 'priority',
+        'name': 'Payer Status',
+        'emoji': '🏦',
+        'label': 'Payer status inquiry (B06)',
+        'novnc_port': 6089 if SQS_URL_CLAIMLOGS else 6085,
+    },
 }
 
 
@@ -659,7 +672,7 @@ tr.processing-row{background:rgba(59,130,246,.10) !important;animation:rowPulse 
 /* One main-column panel per tab — the claims table on Intake and Follow-up,
    the checks table on Remittance — pinned so an extra panel can never again
    push the rail out of its column. */
-.main > #checks-section, .main > #post-section, .main > #bank-section, .main > #folders-section, .main > #denials-section, .main > #priority-section, .main > #encounters-section, .main > #submission-section, .main > #surveillance-section, .main > #reminders-section, .main > #claims-section-submissions{grid-column:1}
+.main > #checks-section, .main > #post-section, .main > #bank-section, .main > #folders-section, .main > #denials-section, .main > #priority-section, .main > #encounters-section, .main > #submission-section, .main > #surveillance-section, .main > #payerstatus-section, .main > #reminders-section, .main > #claims-section-submissions{grid-column:1}
 .ftree details{margin:2px 0 2px 14px;border-left:1px solid var(--bdr);padding-left:10px}
 .ftree > details{margin-left:0;border-left:none;padding-left:0}
 .ftree summary{cursor:pointer;padding:6px 4px;list-style:none;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -683,6 +696,7 @@ tr.processing-row{background:rgba(59,130,246,.10) !important;animation:rowPulse 
 .chk-tile-l{font-size:11px;color:var(--text-muted);margin-top:2px}
 .chk-tile.on{background:var(--card2)}
 .chk-tile-m{font-size:10px;color:var(--text-dim);margin-top:3px}
+#payerstatus-body td{vertical-align:top}
 .verdict-pill{display:inline-block;padding:3px 9px;border-radius:30px;font-size:10.5px;font-weight:600;white-space:nowrap;background:var(--card2)}
 .todo{font-size:11px;line-height:1.5;color:var(--text-secondary);max-width:280px}
 .todo strong{color:var(--text-primary)}
@@ -1104,6 +1118,7 @@ body[data-home] .shell > :not(.tb):not(.tabbar):not(#allbots-home){display:none 
       <div class="subtab" data-bot="encounters" onclick="setActiveBot('encounters')">🗂️ Encounters · Encounter to claim (B00)</div>
       <div class="subtab" data-bot="claimlogs" onclick="setActiveBot('claimlogs')">📮 Submission · Submission monitor (B02)</div>
       <div class="subtab" data-bot="surveillance" onclick="setActiveBot('surveillance')">🛰️ Surveillance · Open claim surveillance (B04)</div>
+      <div class="subtab" data-bot="payerstatus" onclick="setActiveBot('payerstatus')">🏦 Payer Status · Payer status inquiry (B06)</div>
     </div>
       <button class="tabbar-btn sq" id="tab-add" type="button" aria-label="Open a bot" title="Open a bot" onclick="toggleAllBots()">+</button>
       <button class="tabbar-btn sq" id="tab-more" type="button" aria-haspopup="true" aria-expanded="false" aria-label="More open tabs" title="More open tabs" onclick="toggleTabMore()" hidden>⋯</button>
@@ -1249,6 +1264,29 @@ body[data-home] .shell > :not(.tb):not(.tabbar):not(#allbots-home){display:none 
           </table>
         </div>
         <div class="foot-note">Draft only · Nothing is sent <strong>automatically</strong> <span id="reminders-count" style="font-style:normal;margin-left:10px"></span></div>
+      </div>
+
+      <!-- PAYER STATUS (B06) — what the payer's portal says, and a proposal a person decides on -->
+      <div class="claims-section" id="payerstatus-section" hidden>
+        <div class="section-title">
+          🏦 Payer status and proposals
+          <span id="payerstatus-meta" style="font-size:11px;color:var(--text-muted);margin-left:8px;font-weight:500"></span>
+          <a class="btn" id="payerstatus-csv" href="/api/payerstatus.csv" style="margin-left:auto">⬇ CSV</a>
+          <button class="btn btn-refresh" onclick="loadPayerStatus(true)">↻ Refresh</button>
+        </div>
+        <div id="payerstatus-run" style="font-size:12px;color:var(--text-muted);margin:8px 14px 0;line-height:1.7"></div>
+        <div class="chk-tiles" id="payerstatus-tiles"></div>
+        <div class="tbl-tools" style="margin:0 6px 10px">
+          <input type="search" id="payerstatus-search" placeholder="Search claim #, payer claim, status, CPT or reason…" oninput="renderPayerStatus()" aria-label="Search the reviews">
+          <span class="tbl-count" id="payerstatus-count" style="margin-left:4px"></span>
+        </div>
+        <div class="claims-table-wrap">
+          <table>
+            <thead><tr id="payerstatus-head"></tr></thead>
+            <tbody id="payerstatus-body"><tr><td colspan="7" class="empty-state">Nothing looked up yet. Use <strong>Run &amp; log → B06 · Read only these claims</strong> with a few claim numbers first. The bot asks Blue Shield's portal about each claim; nothing is changed there, and eCW is not opened.</td></tr></tbody>
+          </table>
+        </div>
+        <div class="foot-note">Read-only · The bot <strong>proposes</strong>, a person decides · <strong>Approve only records the decision — nothing is written in eCW</strong> · Amounts and the payer's own words; no patient data</div>
       </div>
 
       <!-- SURVEILLANCE (B04) — open claims nobody followed up, or not in time -->
@@ -1502,6 +1540,9 @@ body[data-home] .shell > :not(.tb):not(.tabbar):not(#allbots-home){display:none 
               <optgroup label="🧾 Remittance · EOB Bot" data-bot="eob">
                 <option value="check_reconcile" data-bot="eob">✅ Reconcile checks: copies · Blue Shield · eCW</option>
                 <option value="check_test_one" data-bot="eob">🧪 Test of 1: one Blue Shield check vs SharePoint vs eCW</option>
+              </optgroup>
+              <optgroup label="🏦 Payer Status · B06" data-bot="payerstatus">
+                <option value="payer_status_review" data-bot="payerstatus">🏦 Look up claims in Blue Shield's portal and propose (reads only)</option>
               </optgroup>
               <optgroup label="🛰️ Surveillance · B04" data-bot="surveillance">
                 <option value="claim_logs_sync" data-bot="surveillance">🛰️ Read claims: header, follow-up notes and Billing Logs (reads only)</option>
@@ -1808,6 +1849,11 @@ window.scrollToEl = function(sel){
                 send: false,
                 test_to: ""
             }, null, 2),
+            payer_status_review: JSON.stringify({
+                claims: ["136", "2524", "4886"],
+                named_only: true,
+                note: "B06, phase A. Reads only, and only Blue Shield's portal: eCW is not opened. For each claim it finds the payer's claims, takes one by the rule, reads its detail and lines, and stores a proposal in the Payer Status tab. Without claims and named_only: the Blue Shield claims the Surveillance tab shows OVERDUE, the oldest first, at most max_claims. If the log says it waits for a Blue Shield code, use the code box."
+            }, null, 2),
             payer_status_probe: JSON.stringify({
                 claims: ["136"],
                 extra: 3,
@@ -1969,6 +2015,16 @@ window.scrollToEl = function(sel){
              desc: 'The same, skipping the Claims IPE All step: nothing is written in eCW.',
              payload: {since: '07/01/2025', limit_claims: 0, create_claims: false, redo: false}},
         ];
+        ACTIONS.payerstatus = [
+            {icon: '🔎', title: 'B06 · Read only these claims', task: 'payer_status_review',
+             desc: 'Asks Blue Shield’s portal about the claims you name: finds the payer’s claims, takes one by the rule, reads its detail and its lines, and stores a proposal here. About 20 seconds a claim. Reads only: nothing is changed in the portal and eCW is not opened.',
+             payload: {named_only: true},
+             input: {key: 'claims', list: true, placeholder: 'Claim numbers: 136, 2524, 4886'}},
+            {icon: '🌙', title: 'Batch: the overdue Blue Shield claims, oldest first', task: 'payer_status_review',
+             desc: 'Takes the Blue Shield claims the Surveillance tab shows OVERDUE, the oldest first, skips the ones looked up in the last 7 days, and asks the portal about each — at most 50 in a run (data/payer_status.json). Reads only; eCW is not opened.',
+             confirm: 'This looks up as many as 50 claims in Blue Shield’s portal: about 20 minutes, during which this bot does nothing else and the other bots wait for the portal. Nothing is changed. Continue?',
+             payload: {}},
+        ];
         ACTIONS.surveillance = [
             {icon: '🔎', title: 'B04 · Read only these claims', task: 'claim_logs_sync',
              desc: 'Opens only the claims you name and reads, in the one opening, the header (Claim Date), the Follow Up Logs and the Billing Logs. About 16 seconds a claim. Reads only: the notes window is closed with Close, the claim with Cancel.',
@@ -2129,7 +2185,7 @@ window.scrollToEl = function(sel){
         // did not fit in one row, and more are coming. "All bots" lists every
         // bot; the bar holds only the ones that are open. Closing a tab takes
         // it off the bar and nothing else: the bot is not stopped or changed.
-        const TAB_GROUPS = [['Claims', ['submissions', 'resubmissions', 'denials', 'priority', 'claimlogs', 'surveillance']],
+        const TAB_GROUPS = [['Claims', ['submissions', 'resubmissions', 'denials', 'priority', 'claimlogs', 'surveillance', 'payerstatus']],
             ['Payments', ['eob', 'posting']], ['Patients', ['reminders']], ['Encounters', ['encounters']]];
         const TABS_KEY = 'hx_tabs', TABS_DEFAULT = ['submissions', 'denials', 'claimlogs'];
         const allBots = () => { const seen = TAB_GROUPS.flatMap(g => g[1]).filter(b => b in BOT_NOVNC); return seen.concat(Object.keys(BOT_NOVNC).filter(b => !seen.includes(b))); };
@@ -2321,6 +2377,7 @@ window.scrollToEl = function(sel){
             encounters: '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/><path d="M10 12h5M10 16h5"/>',
             claimlogs: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
             surveillance: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/><path d="M11 8v3l2 1.5"/>',
+            payerstatus: '<path d="M3 10l9-6 9 6"/><path d="M5 10v8M10 10v8M14 10v8M19 10v8"/><path d="M3 20h18"/>',
         };
         // [title, subtitle, quiet action (index into ACTIONS), main action]. Only
         // actions that read are offered here; anything that writes or sends
@@ -2336,6 +2393,7 @@ window.scrollToEl = function(sel){
             encounters: ['Encounters to claims', 'eCW · Locked notes that have no claim yet', null, 0],
             claimlogs: ['Submission monitor', 'eCW · How long each claim has been in its status, against its TAT', null, null],
             surveillance: ['Open claim surveillance', 'eCW · Open claims never followed up, or not in time', null, null],
+            payerstatus: ['Payer status', 'Blue Shield · What the payer says of each overdue claim, and a proposal to approve', null, null],
         };
         const PAGE_LABELS = { 'Find new checks and draft': 'Find checks & draft', 'Dry run: 1 payment in eCW': 'Dry run on 1 payment',
             'Prioritize without creating claims': 'Prioritize open claims', 'Review denied claims in eCW': 'Review denied claims' };
@@ -2456,7 +2514,7 @@ window.scrollToEl = function(sel){
             if (firstVisible) { sel.value = firstVisible.value; updateTaskTemplate(); }
             renderActions(bot);
             const df = document.getElementById('date-filter');
-            if (df) df.hidden = (bot === 'eob' || bot === 'denials' || bot === 'priority' || bot === 'reminders' || bot === 'posting' || bot === 'encounters' || bot === 'claimlogs' || bot === 'surveillance');
+            if (df) df.hidden = (bot === 'eob' || bot === 'denials' || bot === 'priority' || bot === 'reminders' || bot === 'posting' || bot === 'encounters' || bot === 'claimlogs' || bot === 'surveillance' || bot === 'payerstatus');
             const numLabel = document.getElementById('hero-num-label');
             if (numLabel) { numLabel.hidden = false; numLabel.textContent = bot === 'eob' ? ' need attention,' : ' claims to send'; }
             const heroOf = document.getElementById('hero-of');
@@ -2477,7 +2535,7 @@ window.scrollToEl = function(sel){
             const chkSec = document.getElementById('checks-section');
             if (chkSec) chkSec.hidden = (bot !== 'eob');
             const claimsSec = document.getElementById('claims-section-submissions');
-            if (claimsSec) claimsSec.hidden = (bot === 'eob' || bot === 'denials' || bot === 'priority' || bot === 'reminders' || bot === 'posting' || bot === 'encounters' || bot === 'claimlogs' || bot === 'surveillance');
+            if (claimsSec) claimsSec.hidden = (bot === 'eob' || bot === 'denials' || bot === 'priority' || bot === 'reminders' || bot === 'posting' || bot === 'encounters' || bot === 'claimlogs' || bot === 'surveillance' || bot === 'payerstatus');
             if (bot === 'eob' && typeof loadChecks === 'function') loadChecks();
             // Denials: eCW's denied claims with the SOP's answer, one panel.
             const denSec = document.getElementById('denials-section');
@@ -2525,6 +2583,17 @@ window.scrollToEl = function(sel){
                 if (remLabel) remLabel.textContent = 'waiting for their deposit';
                 if (typeof loadPostQueue === 'function') loadPostQueue();
                 if (typeof loadBank === 'function') loadBank();
+            }
+            // Payer Status (B06): what the portal says and what the bot proposes.
+            const payerSec = document.getElementById('payerstatus-section');
+            if (payerSec) payerSec.hidden = (bot !== 'payerstatus');
+            if (bot === 'payerstatus') {
+                if (numLabel) numLabel.textContent = ' proposals wait for a decision,';
+                if (heroOf) heroOf.hidden = false;
+                if (denom) denom.textContent = 'claims looked up';
+                if (pctLabel) pctLabel.textContent = 'of the proposals decided';
+                if (remLabel) remLabel.textContent = 'need a person';
+                if (typeof loadPayerStatus === 'function') loadPayerStatus();
             }
             // Surveillance (B04): the open claims that need someone.
             const survSec = document.getElementById('surveillance-section');
@@ -2751,7 +2820,7 @@ window.scrollToEl = function(sel){
             const isResub = c => /resub/i.test(c.submission_type || '');
             if (window.activeBot === 'resubmissions') return claims.filter(isResub);
             if (window.activeBot === 'submissions') return claims.filter(c => !isResub(c));
-            if (window.activeBot === 'eob' || window.activeBot === 'denials' || window.activeBot === 'priority' || window.activeBot === 'reminders' || window.activeBot === 'posting' || window.activeBot === 'encounters' || window.activeBot === 'claimlogs' || window.activeBot === 'surveillance') return [];  // those tabs show their own tables
+            if (window.activeBot === 'eob' || window.activeBot === 'denials' || window.activeBot === 'priority' || window.activeBot === 'reminders' || window.activeBot === 'posting' || window.activeBot === 'encounters' || window.activeBot === 'claimlogs' || window.activeBot === 'surveillance' || window.activeBot === 'payerstatus') return [];  // those tabs show their own tables
             return claims;
         }
 
@@ -3589,6 +3658,141 @@ window.scrollToEl = function(sel){
             } catch (e) { console.warn('surveillance', e); }
         }
 
+        // ── Payer Status (B06) ──
+        // Phase A: Approve, Reject and Edit note record a person's decision in
+        // the bot's own table. None of them writes in eCW.
+        const PAYER_COLS = [['claim_id', 'Claim', 'num'], ['dos', 'DOS · eCW status'], ['processed', 'Payer claim'], ['paid', 'Amounts', 'num'], ['denied_count', 'Denied'], ['outcome', 'Proposal'], ['decision', 'Decision']];
+        const PAYER_OUT = { DENIED_LINES: ['denied lines', 'var(--bad)'], NO_ACTION: ['no action', 'var(--ok, var(--accent))'], RECHECK: ['look again later', 'var(--info, var(--accent))'],
+            NOT_FOUND_IN_PORTAL: ['not found in the portal', 'var(--warning)'], AMBIGUOUS_PAYER_CLAIM: ['which payer claim?', 'var(--warning)'], NEEDS_HUMAN: ['needs a person', 'var(--warning)'],
+            READ_INCOMPLETE: ['not read whole', 'var(--warning)'], PORTAL_LOGIN_FAILED: ['portal sign-in failed', 'var(--warning)'] };
+        window._payerTile = 'to_review'; window._payerSort = null; window._payerEdit = null;
+        function setPayerTile(f) { window._payerTile = (window._payerTile === f ? 'all' : f); renderPayerStatus(); }
+        function sortPayerStatus(key) { const cur = window._payerSort || {}; window._payerSort = { key, dir: cur.key === key ? -cur.dir : 1 }; renderPayerStatus(); }
+        function renderPayerStatus() {
+            const data = window._payerstatus;
+            if (!data) return;
+            const nf = n => Number(n || 0).toLocaleString('en-US');
+            const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[ch]));
+            const money = v => (v === '' || v == null) ? '—' : '$' + Number(v).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+            const sm = data.summary || {}, rows = data.rows || [], run = data.last_run || {};
+            const meta = document.getElementById('payerstatus-meta');
+            if (meta) meta.textContent = rows.length ? `${nf(sm.reviewed)} claim(s) looked up · ${esc(data.payer || '')} · writing to eCW is ${data.writing ? 'ON' : 'off'}` : '';
+            if (window.activeBot === 'payerstatus') {
+                const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+                const decided = (sm.approved || 0) + (sm.rejected || 0), asked = decided + (sm.to_review || 0);
+                set('hero-submitted', nf(sm.to_review)); set('hero-total', nf(sm.reviewed));
+                set('hero-pct', asked ? Math.round(decided / asked * 100) + '%' : '—'); set('hero-remaining', nf(sm.needs_human));
+                const fill = document.getElementById('hero-progress-fill');
+                if (fill) fill.style.width = (asked ? Math.round(decided / asked * 100) : 0) + '%';
+            }
+            const runEl = document.getElementById('payerstatus-run');
+            if (runEl) {
+                const steps = run.steps || {}, order = run.order || [];
+                runEl.innerHTML = order.length ? `<strong>Last run</strong> ${esc(run.started_at || '')} · ` + order.map(k => `<strong>${esc(k)}:</strong> ${esc(steps[k])}`).join(' · ') : '';
+            }
+            const tileOf = {all: r => true, to_review: r => r.decision === 'pending' && r.outcome === 'DENIED_LINES', approved: r => r.decision === 'approved', rejected: r => r.decision === 'rejected',
+                needs_human: r => r.exception, no_action: r => r.outcome === 'NO_ACTION', recheck: r => r.outcome === 'RECHECK', written: r => r.decision === 'written'};
+            const f = window._payerTile;
+            const tiles = document.getElementById('payerstatus-tiles');
+            if (tiles) {
+                const tile = (label, n, key, color, meaning) => `<div class="chk-tile${f === key ? ' on' : ''}" data-payer="${esc(key)}" style="border-color:${f === key ? color : 'var(--bdr)'}"><div class="chk-tile-n" style="color:${color}">${nf(n)}</div><div class="chk-tile-l">${esc(label)}</div>${meaning ? `<div class="chk-tile-m">${esc(meaning)}</div>` : ''}</div>`;
+                tiles.innerHTML = rows.length ? [
+                    tile('to review', sm.to_review, 'to_review', 'var(--bad)', 'denied lines, no decision yet'),
+                    tile('approved', sm.approved, 'approved', 'var(--ok, var(--accent))', 'recorded only'),
+                    tile('rejected', sm.rejected, 'rejected', 'var(--text-secondary)', ''),
+                    tile('written to eCW', sm.written, 'written', 'var(--text-muted)', data.writing ? '' : 'writing is off'),
+                    tile('needs a person', sm.needs_human, 'needs_human', 'var(--warning)', 'not found, unclear or not read'),
+                    tile('no action', sm.no_action, 'no_action', 'var(--text-secondary)', 'finalized, nothing denied'),
+                    tile('look again later', sm.recheck, 'recheck', 'var(--info, var(--accent))', 'the payer has not finished'),
+                    tile('all looked up', sm.reviewed, 'all', 'var(--text-secondary)', ''),
+                ].join('') : '';
+                tiles.querySelectorAll('.chk-tile').forEach(el => el.addEventListener('click', () => setPayerTile(el.dataset.payer)));
+            }
+            const csv = document.getElementById('payerstatus-csv');
+            if (csv) { const pile = ['to_review', 'approved', 'rejected', 'needs_human'].includes(f) ? f : ''; csv.href = '/api/payerstatus.csv' + (pile ? '?show=' + pile : ''); }
+            const sort = window._payerSort;
+            const head = document.getElementById('payerstatus-head');
+            if (head) head.innerHTML = PAYER_COLS.map(([k, label, cls]) => `<th class="sortable${cls ? ' ' + cls : ''}" onclick="sortPayerStatus('${k}')" title="Sort by this column">${label}<span class="arr">${sort && sort.key === k ? (sort.dir > 0 ? '▲' : '▼') : ''}</span></th>`).join('');
+            const box = document.getElementById('payerstatus-search');
+            const q = (box ? box.value : '').trim().toLowerCase();
+            let shown = rows.filter(tileOf[f] || tileOf.all);
+            if (q) shown = shown.filter(r => [r.claim_id, r.payer_claim, r.ecw_status, r.payer_status, r.outcome, r.decision, r.denied_reasons, (r.denied || []).map(g => (g.codes || []).join(' ')).join(' ')].join(' ').toLowerCase().includes(q));
+            if (sort) {
+                const numeric = ['claim_id', 'paid', 'denied_count'].includes(sort.key);
+                const dated = ['dos', 'processed'].includes(sort.key);
+                const day = v => { const t = String(v || ''); return t.includes('/') ? t.slice(6) + t.slice(0, 2) + t.slice(3, 5) : t; };
+                const val = r => { const v = r[sort.key]; return numeric ? (v === '' || v == null ? null : Number(v)) : dated ? day(v) : String(v || '').toLowerCase(); };
+                shown = shown.slice().sort((a, b) => { const x = val(a), y = val(b);
+                    if (x == null || x === '') return (y == null || y === '') ? 0 : 1;
+                    if (y == null || y === '') return -1;
+                    return (x < y ? -1 : x > y ? 1 : 0) * sort.dir; });
+            }
+            const count = document.getElementById('payerstatus-count');
+            if (count) count.textContent = rows.length ? `${nf(shown.length)} claim(s)` : '';
+            const body = document.getElementById('payerstatus-body');
+            if (!body) return;
+            if (!shown.length) {
+                body.innerHTML = `<tr><td colspan="7" class="empty-state">${rows.length ? 'No claim under this tile.' : 'Nothing looked up yet. Use <strong>Run &amp; log → B06 · Read only these claims</strong> with a few claim numbers first.'}</td></tr>`;
+                return;
+            }
+            const sub = t => t ? `<div style="font-size:11px;color:var(--text-muted)">${t}</div>` : '';
+            const pill = (text, color) => `<span class="verdict-pill" style="color:${color};font-weight:700">${esc(text)}</span>`;
+            const codes = g => { const seen = new Map(); (g.codes || []).forEach(c => seen.set(c, (seen.get(c) || 0) + 1)); return Array.from(seen).map(([c, n]) => n > 1 ? c + ' ×' + n : c).join(', '); };
+            const denied = r => (r.denied || []).length ? (r.denied || []).map(g => `<div style="margin-bottom:6px"><strong>${nf((g.lines || []).length)} of ${nf(r.line_count)} line(s)</strong> · ${esc(codes(g))}${sub(esc(g.reason))}</div>`).join('')
+                : (r.line_count ? `<span style="color:var(--text-muted)">none of ${nf(r.line_count)}</span>` : '—');
+            const others = r => (r.portal_rows || []).length > 1 ? `<details style="margin-top:4px"><summary style="font-size:11px;color:var(--text-muted);cursor:pointer">${nf(r.portal_rows.length)} payer claims for this visit</summary>`
+                + r.portal_rows.map(p => `<div style="font-size:11px;color:var(--text-muted)">${esc(p.number)} ${(p.marks || []).length ? '(' + esc(p.marks.join(', ')) + ')' : ''} · ${esc(p.status)} ${esc(p.modified)} · paid ${money(p.paid)}</div>`).join('') + '</details>' : '';
+            const editing = window._payerEdit;
+            const noteBox = r => !r.note ? '' : (editing === r.claim_id
+                ? `<textarea id="payer-note-${esc(r.claim_id)}" rows="7" style="width:100%;min-width:340px;box-sizing:border-box;font:12px/1.5 ui-monospace,Menlo,monospace;padding:8px;border:1px solid var(--bdr);border-radius:8px;margin-top:6px">${esc(r.note)}</textarea>`
+                  + `<div style="margin-top:6px;display:flex;gap:6px"><button class="btn btn-refresh" data-payer-act="save" data-claim="${esc(r.claim_id)}">Save note</button><button class="btn btn-refresh" data-payer-act="cancel" data-claim="${esc(r.claim_id)}">Cancel</button></div>`
+                  + sub('The first line is the note’s mark and stays as it is.')
+                : `<pre style="white-space:pre-wrap;font:12px/1.5 ui-monospace,Menlo,monospace;margin:6px 0 0;padding:8px;background:var(--card2);border-radius:8px;min-width:300px;max-width:520px">${esc(r.note)}</pre>` + (r.edited ? sub('edited by ' + esc(r.note_edited_by || '') + ' · ' + esc(r.note_edited_at || '')) : ''));
+            const decisionCell = r => {
+                const can = !!r.note;
+                const state = r.decision === 'approved' ? pill('approved', 'var(--ok, var(--accent))') : r.decision === 'rejected' ? pill('rejected', 'var(--text-secondary)') : (can ? pill('pending', 'var(--warning)') : '');
+                const btn = (act, label) => `<button class="btn btn-refresh" style="margin:4px 4px 0 0" data-payer-act="${act}" data-claim="${esc(r.claim_id)}">${label}</button>`;
+                const buttons = !can ? '' : r.decision === 'pending' ? btn('approve', 'Approve') + btn('reject', 'Reject') + btn('edit', 'Edit note') : btn('reopen', 'Reopen');
+                return state + (r.decided_by && r.decision !== 'pending' ? sub(esc(r.decided_by) + ' · ' + esc(r.decided_at || '')) : '') + (r.reject_reason ? sub('“' + esc(r.reject_reason) + '”') : '')
+                    + `<div>${buttons}</div>` + (r.decision === 'approved' ? sub('recorded only — not written in eCW') : '');
+            };
+            body.innerHTML = shown.map(r => { const o = PAYER_OUT[r.outcome] || [String(r.outcome || '').toLowerCase(), 'var(--text-muted)']; return `
+                <tr>
+                  <td class="num"><strong>${esc(r.claim_id)}</strong>${sub('looked up ' + esc(String(r.reviewed_at || '').slice(0, 10)))}</td>
+                  <td>${esc(r.dos || '—')}${sub(esc(r.ecw_status || ''))}${sub(r.balance ? 'balance ' + esc(r.balance) : '')}</td>
+                  <td>${r.payer_claim ? '<strong>' + esc(r.payer_claim) + '</strong>' + (r.marks ? ' (' + esc(r.marks) + ')' : '') : '—'}${sub(r.payer_claim ? esc(r.payer_status) + ' ' + esc(r.processed) + (r.received ? ' · received ' + esc(r.received) : '') : '')}${sub(esc(r.rule || ''))}${others(r)}</td>
+                  <td class="num" style="white-space:nowrap">${r.payer_claim ? 'paid <strong>' + money(r.paid) + '</strong>' + sub('billed ' + money(r.billed) + ' · allowed ' + money(r.allowed)) + sub('ded ' + money(r.deductible) + ' · copay ' + money(r.copay) + ' · coins ' + money(r.coinsurance)) + sub('patient resp. ' + money(r.resp)) + sub(r.check_date ? 'check ' + esc(r.check_date) : '') : '—'}</td>
+                  <td style="max-width:240px">${denied(r)}</td>
+                  <td>${pill(o[0], o[1])}${r.proposed_status ? ' → <strong>' + esc(r.proposed_status) + '</strong>' : ''}${r.recheck_on ? sub('look again on ' + esc(r.recheck_on)) : ''}${sub(esc(r.why || ''))}${noteBox(r)}</td>
+                  <td>${decisionCell(r)}</td>
+                </tr>`; }).join('');
+            body.querySelectorAll('[data-payer-act]').forEach(el => el.addEventListener('click', () => payerAct(el.dataset.payerAct, el.dataset.claim)));
+        }
+        async function payerAct(act, claim) {
+            if (act === 'edit') { window._payerEdit = claim; renderPayerStatus(); return; }
+            if (act === 'cancel') { window._payerEdit = null; renderPayerStatus(); return; }
+            const send = {claim_id: claim, action: act};
+            if (act === 'save') { const box = document.getElementById('payer-note-' + claim); send.action = 'edit'; send.note = box ? box.value : ''; }
+            if (act === 'reject') { const why = prompt('Why is this proposal wrong? (optional — it helps to teach the bot)'); if (why === null) return; send.reason = why; }
+            try {
+                const res = await fetch('/api/payerstatus/decision', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(send)});
+                if (res.status === 401) { location.href = '/pin'; return; }
+                const out = await res.json();
+                if (out.error) { alert(out.error); return; }
+                window._payerEdit = null;
+                await loadPayerStatus(true);
+            } catch (e) { alert('The decision was not saved: ' + e); }
+        }
+        async function loadPayerStatus(fresh) {
+            try {
+                const res = await fetch('/api/payerstatus' + (fresh ? '?fresh=1' : ''));
+                const data = await res.json();
+                if (data.error) { console.warn('payerstatus', data.error); return; }
+                window._payerstatus = data;
+                renderPayerStatus();
+            } catch (e) { console.warn('payerstatus', e); }
+        }
+
         // ── Submission (B02) ──
         // Thousands of claims: the search, the tiles and the order work on
         // all of them, and the table draws the first SUB_SHOW of the result.
@@ -3983,7 +4187,7 @@ window.scrollToEl = function(sel){
         }
 
         async function loadCounts() {
-            if (window.activeBot === 'eob' || window.activeBot === 'denials' || window.activeBot === 'priority' || window.activeBot === 'reminders' || window.activeBot === 'posting' || window.activeBot === 'encounters' || window.activeBot === 'claimlogs' || window.activeBot === 'surveillance') return;   // those tabs write their own headline
+            if (window.activeBot === 'eob' || window.activeBot === 'denials' || window.activeBot === 'priority' || window.activeBot === 'reminders' || window.activeBot === 'posting' || window.activeBot === 'encounters' || window.activeBot === 'claimlogs' || window.activeBot === 'surveillance' || window.activeBot === 'payerstatus') return;   // those tabs write their own headline
             // With a date filter on, the headline is computed from the cached
             // claims with the SAME state definition the server uses
             // (PIPELINE_STAGES.submitted) — one definition, two callers.
@@ -4099,7 +4303,7 @@ window.scrollToEl = function(sel){
         }
 
         function renderStats(claims) {
-            if (window.activeBot === 'eob' || window.activeBot === 'denials' || window.activeBot === 'priority' || window.activeBot === 'reminders' || window.activeBot === 'posting' || window.activeBot === 'encounters' || window.activeBot === 'claimlogs' || window.activeBot === 'surveillance') return;   // those tabs write their own headline
+            if (window.activeBot === 'eob' || window.activeBot === 'denials' || window.activeBot === 'priority' || window.activeBot === 'reminders' || window.activeBot === 'posting' || window.activeBot === 'encounters' || window.activeBot === 'claimlogs' || window.activeBot === 'surveillance' || window.activeBot === 'payerstatus') return;   // those tabs write their own headline
             const live = claims.filter(c => !isSent(c));
             window._archivedCount = live.filter(isArchived).length;
             const pending = live.filter(c => !isArchived(c));
@@ -4652,6 +4856,7 @@ window.scrollToEl = function(sel){
         setInterval(() => { if (window.activeBot === 'encounters') loadEncounters(); }, 15000);
         setInterval(() => { if (window.activeBot === 'claimlogs') loadSubmission(); }, 60000);
         setInterval(() => { if (window.activeBot === 'surveillance') loadSurveillance(); }, 60000);
+        setInterval(() => { if (window.activeBot === 'payerstatus' && !document.querySelector('#payerstatus-body textarea')) loadPayerStatus(); }, 60000);
         setInterval(() => { if (window.activeBot === 'reminders') loadReminders(); }, 15000);
         setInterval(() => { if (window.activeBot === 'eob') loadFolders(); }, 60000);
         setInterval(() => { if (window.activeBot === 'posting') loadBank(); }, 60000);
@@ -4774,7 +4979,7 @@ window.scrollToEl = function(sel){
         // away, so each tab carries a dot (amber = running, green = finished,
         // red = finished with errors), the Run panel says it in one line, and
         // a small notice appears when a run ends and closes by itself.
-        const TASK_NAMES = { payer_status_probe: 'B06 probe', surveillance_probe: 'B04 probe', claim_logs_sync: 'Claim logs', submission_probe: 'B02 probe', encounter_claims: 'Encounters to claims', b10_daily: 'Daily run', eob_post: 'Payment entry', check_reconcile: 'Check reconciliation',
+        const TASK_NAMES = { payer_status_review: 'Payer status', payer_status_probe: 'B06 probe', surveillance_probe: 'B04 probe', claim_logs_sync: 'Claim logs', submission_probe: 'B02 probe', encounter_claims: 'Encounters to claims', b10_daily: 'Daily run', eob_post: 'Payment entry', check_reconcile: 'Check reconciliation',
             check_test_one: 'Test of one check', claim_denials: 'Denials review', claim_priority: 'Prioritization',
             patient_check_reminders: 'Reminders', bs_missing_docs: 'Get documentation', blueshield_submissions: 'Upload to Blue Shield',
             ecw_status_update: 'eCW status update' };
@@ -4854,6 +5059,7 @@ window.scrollToEl = function(sel){
                     // What the run read is on the page without a reload.
                     if (bot === 'claimlogs' && typeof loadSubmission === 'function') loadSubmission(true);
                     if (bot === 'surveillance' && typeof loadSurveillance === 'function') loadSurveillance(true);
+                    if (bot === 'payerstatus' && typeof loadPayerStatus === 'function') loadPayerStatus(true);
                 }
             }
             runPrev = runNow;
@@ -5130,7 +5336,8 @@ def api_run_status():
         # A tab whose tasks run on another bot shows that bot's run — when
         # the run is one of its own tasks.
         host = routing.get('runs_as', bot)
-        if host != bot and (bots.get(host) or {}).get('task') in ('claim_logs_sync', 'surveillance_probe', 'submission_probe', 'payer_status_probe'):
+        mine = ('payer_status_review',) if bot == 'payerstatus' else ('claim_logs_sync', 'surveillance_probe', 'submission_probe', 'payer_status_probe')
+        if host != bot and (bots.get(host) or {}).get('task') in mine:
             bots[bot] = bots[host]
     return jsonify({'bots': bots})
 
@@ -5533,6 +5740,120 @@ def api_surveillance_csv():
         return Response(buf.getvalue(), mimetype='text/csv', headers={'Content-Disposition': f'attachment; filename="{name}"'})
     except Exception as e:
         return jsonify({'error': str(e)})
+
+
+_payerstatus_cache = {'at': 0.0, 'data': None}
+PAYERSTATUS_COLS = ['claim_id', 'payer', 'ecw_status', 'dos', 'balance', 'reviewed_at', 'outcome', 'why', 'payer_claim', 'payer_status', 'processed', 'marks',
+                    'received', 'billed', 'allowed', 'deductible', 'copay', 'coinsurance', 'resp', 'paid', 'check_date', 'line_count', 'denied_count',
+                    'denied_reasons', 'proposed_status', 'decision', 'decided_by', 'decided_at', 'reject_reason', 'recheck_on', 'found_by', 'rule', 'note']
+PAYERSTATUS_MONEY = ('billed', 'allowed', 'deductible', 'copay', 'coinsurance', 'resp', 'paid')
+
+
+def _payerstatus_data(fresh=False):
+    """The Payer Status tab (B06): every review in helixona-payer-status,
+    the ones waiting for a person first. No patient's name: the table has
+    none. Amounts leave here in dollars."""
+    import time as _t
+    from src.payerstatus import rules as _ps
+    from src.payerstatus.run import TABLE, load_reviews
+    if not fresh and _payerstatus_cache['data'] is not None and _t.time() - _payerstatus_cache['at'] < 30:
+        return _payerstatus_cache['data']
+    cfg = _ps.load()
+    try:
+        table = dynamodb.Table(TABLE)
+        reviews = load_reviews(table)
+        run = {k: v for k, v in (table.get_item(Key={'item_id': '_run'}).get('Item') or {}).items() if k != 'item_id'}
+    except Exception as e:
+        if 'ResourceNotFound' not in str(type(e).__name__) + str(e):
+            raise
+        reviews, run = {}, {}          # the table is made by the first run
+    rows = []
+    for cid, it in reviews.items():
+        it = json.loads(json.dumps(it, default=lambda v: int(v) if v == int(v) else float(v)))
+        row = {k: it.get(k) for k in ('claim_id', 'payer', 'ecw_status', 'dos', 'balance', 'reviewed_at', 'outcome', 'why', 'payer_claim', 'payer_status', 'processed',
+                                      'received', 'check_date', 'check_status', 'line_count', 'denied_count', 'proposed_status', 'decision', 'decided_by', 'decided_at',
+                                      'reject_reason', 'recheck_on', 'found_by', 'rule', 'mark', 'note_edited_by', 'note_edited_at')}
+        row['claim_id'] = cid
+        # Dates as the clinic writes them.
+        mdy = lambda v: (lambda m: f'{m.group(2)}/{m.group(3)}/{m.group(1)}' if m else str(v or ''))(re.match(r'^(\d{4})-(\d{2})-(\d{2})$', str(v or '')))
+        for k in ('processed', 'received', 'check_date', 'recheck_on'):
+            row[k] = mdy(row.get(k))
+        row['marks'] = ' + '.join(it.get('marks') or [])
+        for k in PAYERSTATUS_MONEY:
+            row[k] = '' if it.get(k) is None else f"{int(it[k]) / 100:.2f}"
+        row['bot_note'] = it.get('note') or ''
+        row['note'] = it.get('note_edited') or it.get('note') or ''
+        row['edited'] = bool(it.get('note_edited'))
+        row['denied'] = it.get('denied') or []
+        row['denied_reasons'] = ' | '.join(f"{len(g.get('lines') or [])} line(s): {g.get('reason')}" for g in row['denied'])
+        row['portal_rows'] = [{**r, **{k: ('' if r.get(k) is None else f"{int(r[k]) / 100:.2f}") for k in ('billed', 'paid', 'resp')},
+                               'modified': mdy(r.get('modified'))} for r in it.get('portal_rows') or []]
+        row['decision'] = row['decision'] or 'pending'
+        row['exception'] = row['outcome'] in _ps.EXCEPTIONS
+        row['history'] = len(it.get('history') or [])
+        rows.append(row)
+    order = {'pending': 0, 'approved': 1, 'rejected': 2}
+    rows.sort(key=lambda r: (order.get(r['decision'], 3), 0 if r['outcome'] == _ps.DENIED else 1 if r['exception'] else 2, str(r.get('dos') or '')[6:] + str(r.get('dos') or '')[:5]))
+    count = lambda f: sum(1 for r in rows if f(r))
+    summary = {'reviewed': len(rows), 'to_review': count(lambda r: r['decision'] == 'pending' and r['outcome'] == _ps.DENIED),
+               'denied': count(lambda r: r['outcome'] == _ps.DENIED), 'no_action': count(lambda r: r['outcome'] == _ps.NO_ACTION),
+               'recheck': count(lambda r: r['outcome'] == _ps.RECHECK), 'needs_human': count(lambda r: r['exception']),
+               'approved': count(lambda r: r['decision'] == 'approved'), 'rejected': count(lambda r: r['decision'] == 'rejected'), 'written': 0}
+    data = {'rows': rows, 'summary': summary, 'last_run': run, 'writing': bool(cfg.get('writing')), 'payer': cfg.get('payer'),
+            'proposed_status': cfg.get('proposed_status'), 'max_claims': cfg.get('max_claims'), 'recheck_days': cfg.get('recheck_days')}
+    _payerstatus_cache.update(at=_t.time(), data=data)
+    return data
+
+
+@app.route('/api/payerstatus')
+def api_payerstatus():
+    try:
+        return jsonify(_payerstatus_data(fresh=bool(request.args.get('fresh'))))
+    except Exception as e:
+        return jsonify({'error': str(e), 'rows': [], 'summary': {}})
+
+
+@app.route('/api/payerstatus.csv')
+def api_payerstatus_csv():
+    """Every review. ?show=to_review|approved|rejected|needs_human for one pile."""
+    import csv
+    import io
+    from flask import Response
+    try:
+        show = (request.args.get('show') or '').strip()
+        pile = {'to_review': lambda r: r['decision'] == 'pending' and r['outcome'] == 'DENIED_LINES', 'approved': lambda r: r['decision'] == 'approved',
+                'rejected': lambda r: r['decision'] == 'rejected', 'needs_human': lambda r: r['exception']}.get(show, lambda r: True)
+        buf = io.StringIO()
+        w = csv.DictWriter(buf, fieldnames=PAYERSTATUS_COLS, extrasaction='ignore')
+        w.writeheader()
+        for r in _payerstatus_data()['rows']:
+            if pile(r):
+                w.writerow({k: ('' if r.get(k) is None else r.get(k)) for k in PAYERSTATUS_COLS})
+        return Response(buf.getvalue(), mimetype='text/csv', headers={'Content-Disposition': 'attachment; filename="payer_status.csv"'})
+    except Exception as e:
+        return jsonify({'error': str(e)})
+
+
+@app.route('/api/payerstatus/decision', methods=['POST'])
+def api_payerstatus_decision():
+    """Approve, reject, reopen, or keep an edited note. Phase A: this records
+    the person's decision in the bot's own table and does nothing else —
+    nothing is queued, nothing is written in eCW."""
+    from src.payerstatus.run import TABLE, decide
+    body = request.get_json(silent=True) or {}
+    claim_id = str(body.get('claim_id') or '').strip()
+    action = str(body.get('action') or '').strip()
+    if not re.fullmatch(r'\d{1,9}', claim_id) or action not in ('approve', 'reject', 'reopen', 'edit'):
+        return jsonify({'error': 'claim_id and action (approve, reject, reopen, edit) are needed'}), 400
+    who = admin_email() or 'dashboard (PIN)'
+    try:
+        item = decide(dynamodb.Table(TABLE), claim_id, action, who, note=body.get('note'), reason=body.get('reason'))
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+    _payerstatus_cache['data'] = None
+    return jsonify({'ok': True, 'claim_id': claim_id, 'decision': item.get('decision') or 'pending', 'written_to_ecw': False})
 
 
 @app.route('/api/submission')

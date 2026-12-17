@@ -1,0 +1,17 @@
+{
+  "_about": "B06 · Payer Status Inquiry Assistant. Which claims the bot looks up in the payer's portal and what it proposes. Phase A: it proposes, a person decides; nothing is written in eCW.",
+  "payer": "Blue Shield",
+  "payer_pattern": "blue\\s*shield",
+  "statuses": [],
+  "_statuses": "eCW claim statuses to look up. Empty = any status the Surveillance tab shows as OVERDUE. Vignesh named Crossover, In Process and Insurance Accepted; the full list is pending.",
+  "only_overdue": true,
+  "max_claims": 50,
+  "_max_claims": "Claims looked up in one run, the oldest first. About 20 seconds a claim.",
+  "skip_reviewed_days": 7,
+  "_skip_reviewed_days": "A claim looked up less than this many days ago is not looked up again by a batch (a named claim always is).",
+  "recheck_days": 7,
+  "_recheck_days": "A claim the payer still has in process: look again after this many days.",
+  "proposed_status": "Payer Contact",
+  "writing": false,
+  "_writing": "Phase B switch. Off: approving a proposal only records the decision. Writing to eCW is not built; it needs the client's explicit approval first."
+}

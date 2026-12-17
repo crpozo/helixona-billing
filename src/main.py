@@ -11731,6 +11731,28 @@ def process_message(message: dict, aws_client: AWSClient):
             if holder.get('manager'):
                 holder['manager'].stop()
 
+    elif task_type == 'payer_status_review':
+        # B06, phase A: the payer's portal asked about claims nobody worked in
+        # time, and a proposal stored for each (src/payerstatus/run.py,
+        # docs/b06). eCW is not opened; nothing is written anywhere but the
+        # bot's own table. A person decides in the "Payer Status" tab.
+        logger.info("═══ B06 — payer status, proposals only (eCW is not opened) ═══")
+        from src.payerstatus.run import run_payer_status
+        holder = {}
+
+        def get_page():
+            if not holder.get('manager'):
+                holder['manager'] = BrowserManager().start(proxy_config=None)
+            return holder['manager'].new_page()
+
+        try:
+            run_payer_status(aws_client, body, get_page=get_page)
+        except Exception as e:
+            logger.error(f"B06 review failed: {e}")
+        finally:
+            if holder.get('manager'):
+                holder['manager'].stop()
+
     elif task_type == 'payer_status_probe':
         # B06, phase 0: Blue Shield's "Check claim status" for a handful of
         # claims, and a look at eCW's Follow up panel (src/payerstatus/probe.py,
