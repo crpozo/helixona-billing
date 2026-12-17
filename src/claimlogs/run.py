@@ -314,6 +314,11 @@ def whole(read):
     sub = (read or {}).get(logs.CLAIM_SUBMISSION)
     if not st or not st.get('found'):
         return 'the Claim Status log was not reached'
+    for name, got in ((logs.CLAIM_STATUS, st), (logs.CLAIM_SUBMISSION, sub or {})):
+        if got.get('all_left_out'):
+            seen = got.get('seen') or {}
+            return (f"{name}: a reading error — all {got.get('other_type')} row(s) on the screen were taken for another Log Type "
+                    f"(the row's cell says '{seen.get('type')}', its scope LogType '{seen.get('scope_type')}', LogCategory '{seen.get('category')}')")
     if not st.get('complete'):
         return f"Claim Status: {len(st.get('rows') or [])} row(s) read of {st.get('total') if st.get('total') is not None else 'an unknown number'}"
     if sub is None:

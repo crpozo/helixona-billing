@@ -281,9 +281,10 @@ def business_days(start, end, holidays=()):
 def assess(claim, today, tat, known=None):
     """One ledger claim → the Submission tab's row.
 
-    claim: the list's fields ('status', …) and the digest's. Days are
-    counted from the date of the last change to `today`: calendar days, or
-    business days where the status's TAT is in business days."""
+    claim: the list's fields ('status', …) and the digest's. days_in_status:
+    calendar days from the date of the last change to `today`. Overdue and
+    days_over: in the TAT's own unit (days_counted) — business days where
+    the status's TAT is in business days."""
     known = known or known_statuses(tat)
     listed = canonical(claim.get('status'), known)
     last_to = claim.get('last_change_to') or ''
@@ -307,14 +308,17 @@ def assess(claim, today, tat, known=None):
     rule = tat['table'].get(norm(status))
     if status and not rule and not canonical(status, known):
         codes.append(UNKNOWN_STATUS)
-    days = None
+    # Days in the status are calendar days, always: it is what a person
+    # counts ("352 days in Patient"). Against a TAT in business days the
+    # business days of that stretch are what is compared.
+    days = counted = None
     if last:
-        days = business_days(last.date(), today, tat['holidays']) if rule and rule['type'] == 'business' else (today - last.date()).days
-        days = max(days, 0)
+        days = max((today - last.date()).days, 0)
+        counted = business_days(last.date(), today, tat['holidays']) if rule and rule['type'] == 'business' else days
     # A finished claim (Paid in Full, Settled; data/claim_tat.json 'closed')
     # keeps its status and its dates and is never overdue.
     closed = norm(status) in tat.get('closed', ())
-    overdue = bool(rule and days is not None and days > rule['limit']) and not closed
+    overdue = bool(rule and counted is not None and counted > rule['limit']) and not closed
     return {
         'claim_id': str(claim.get('claim_id') or ''), 'dos': claim.get('dos') or '', 'patient': claim.get('patient') or '',
         'payer': claim.get('payer') or '', 'balance': claim.get('balance') or '', 'charges': claim.get('charges') or '',
@@ -322,7 +326,7 @@ def assess(claim, today, tat, known=None):
         'last_change_at': claim.get('last_change_at') or '', 'last_change_from': claim.get('last_change_from') or '',
         'days_in_status': days, 'tat_limit': rule['limit'] if rule else None, 'tat_type': rule['type'] if rule else '',
         'tat_text': 'closed' if closed else (rule['text'] if rule else 'no TAT'), 'closed': closed, 'overdue': overdue,
-        'days_over': (days - rule['limit']) if overdue else 0,
+        'days_counted': counted, 'days_over': (counted - rule['limit']) if overdue else 0,
         'submitted_at': claim.get('submitted_last_at') or '', 'submitted_first_at': claim.get('submitted_first_at') or '',
         'ch_accepted_at': claim.get('ch_accepted_last_at') or '', 'ch_accepted_first_at': claim.get('ch_accepted_first_at') or '',
         'sent_at': claim.get('sent_last_at') or '', 'sent_first_at': claim.get('sent_first_at') or '',

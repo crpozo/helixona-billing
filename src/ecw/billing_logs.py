@@ -20,6 +20,7 @@ and the window's own ✕ — each looked for inside the logs window only.
 NEVER_PRESS names what the claim window offers that saves or changes the
 claim; nothing here asks for them.
 """
+import re
 import time
 
 from src.eob.post import _js
@@ -152,7 +153,12 @@ ROWS_JS = r"""() => {
         const pick = (...names) => { for (const n of names) { if (obj && obj[n] != null && String(obj[n]).trim() !== '') return String(obj[n]).trim(); } return ''; };
         const scopeAt = [pick('logDate', 'LogDate'), pick('LogTime', 'logTime')].filter(Boolean).join(' ');
         rows.push({
-            type: pick('LogType', 'logType') || (at > 0 ? cells[at - 1] : ''),
+            // The Log Type as the row's own cell prints it, and what the
+            // scope holds under the names that might say it. They are not
+            // the same words (2026-12-16: the scope's LogType matched
+            // neither "Claim Status" nor "Claim Submission").
+            type: at > 0 ? cells[at - 1] : '',
+            scope_type: pick('LogType', 'logType'), category: pick('LogCategory', 'logCategory'), action: pick('action', 'Action'),
             at: at >= 0 ? cells[at] : scopeAt, scope_at: scopeAt,
             user: pick('UserName', 'userName') || (at >= 0 ? (cells[at + 1] || '') : ''),
             text: (pick('desc', 'Desc', 'description') || (at >= 0 ? (cells[at + 2] || '') : '')).replace(/\s+/g, ' ').trim(),
@@ -217,6 +223,24 @@ OPEN_WINDOWS_JS = r"""() => {
     const claim = Array.from(document.querySelectorAll('button, input[type="button"]')).some(b => vis(b) && /\(F6\)/.test(txt(b) || b.value || ''));
     return {logs: !!logsWindow(), claim};
 }"""
+
+
+def _same(a, b):
+    """Two Log Type names, compared without case, spaces or punctuation."""
+    k = lambda v: re.sub(r'[^a-z0-9]', '', str(v or '').lower())
+    return bool(k(a)) and k(a) == k(b)
+
+
+def row_is(row, log_type):
+    """Is this row of the Log Type asked for.
+
+    By the row's own Log Type cell — the words the screen shows, the same
+    as the radio's. Where the row has no such cell, by what its scope
+    holds (LogType, LogCategory). A row that says another type, or says
+    nothing, is not."""
+    if str(row.get('type') or '').strip():
+        return _same(row.get('type'), log_type)
+    return _same(row.get('scope_type'), log_type) or _same(row.get('category'), log_type)
 
 
 def _logs_js(src):
@@ -290,7 +314,7 @@ def read_log(ctx, log_type):
     row on the screen is taken (they belong to another Log Type). A row
     whose own LogType is not the one asked for is left out and counted in
     other_type. complete: as many rows read as the window's Total Counts."""
-    out = {'found': False, 'rows': [], 'total': None, 'complete': False, 'other_type': 0, 'pages': 0, 'radio_on': False, 'radio': ''}
+    out = {'found': False, 'rows': [], 'total': None, 'complete': False, 'other_type': 0, 'pages': 0, 'radio_on': False, 'radio': '', 'seen': {}, 'all_left_out': False}
     before = [(r.get('type'), r.get('at'), r.get('text')) for r in (ctx.evaluate(_logs_js(ROWS_JS)) or {}).get('rows', [])]
     radio = ctx.evaluate(_logs_js(RADIO_JS), [log_type])
     out['radio'] = radio
@@ -313,7 +337,11 @@ def read_log(ctx, log_type):
             t = str(got.get('total') or '').replace(',', '')
             total = int(t) if t.isdigit() else None
         for r in got.get('rows', []):
-            if (r.get('type') or '').strip().lower() != log_type.lower():
+            if not out['seen']:
+                # Once per reading: what the first row says its type is, in
+                # the cell and in the scope. Names of log types, no more.
+                out['seen'] = {k: str(r.get(k) or '')[:40] for k in ('type', 'scope_type', 'category', 'action')}
+            if not row_is(r, log_type):
                 out['other_type'] += 1      # another Log Type's row, or one that does not say
                 continue
             key = (r.get('at'), r.get('user'), r.get('text'))
@@ -336,6 +364,9 @@ def read_log(ctx, log_type):
     # "Zero only when eCW says so": no count on the screen is not a full
     # read, and rows of another Log Type on it mean the filter did not take.
     out['complete'] = total is not None and len(rows) == total and not out['other_type']
+    # Every row on the screen left out is not "another Log Type": it is the
+    # reader not knowing this one's name. Said as what it is.
+    out['all_left_out'] = bool(out['other_type']) and not rows
     return out
 
 
@@ -388,6 +419,8 @@ def read_claim_logs(page, types=(CLAIM_STATUS, CLAIM_SUBMISSION)):
         logger.info(f"     {t}: radio {got['radio'] or '?'}{'' if got['radio_on'] or not got['found'] else ' (not shown as on)'} · "
                     f"{len(got['rows'])} row(s) of {got['total'] if got['total'] is not None else '?'} over {got['pages']} page(s)"
                     + (f" · {got['other_type']} row(s) of another Log Type left out" if got['other_type'] else '')
+                    + (f" · first row says: cell '{got['seen'].get('type')}' · scope LogType '{got['seen'].get('scope_type')}' · "
+                       f"LogCategory '{got['seen'].get('category')}' · action '{got['seen'].get('action')}'" if got['seen'] else '')
                     + ('' if got['found'] else ' — the claim has no such Log Type'))
     if ctx and not close_logs(ctx):
         logger.info("     the logs window's ✕ was not found — the claim's Cancel closes it")

@@ -3238,7 +3238,7 @@ window.scrollToEl = function(sel){
                   <td>${esc(r.status || '—')}<div style="font-size:11px;color:var(--text-muted)" title="${r.last_change_from ? 'from ' + esc(r.last_change_from) : ''}">${r.last_change_at ? 'since ' + esc(r.last_change_at) : ''}</div></td>
                   <td class="num">${r.days_in_status == null ? '—' : '<strong>' + nf(r.days_in_status) + '</strong>'}</td>
                   <td>${r.closed ? '<span style="color:var(--text-muted)">closed</span>' : r.tat_limit == null ? '<span style="color:var(--text-muted)">no TAT</span>' : esc(r.tat_text)}</td>
-                  <td class="num">${r.closed ? '' : r.overdue ? `<span style="color:var(--bad);font-weight:700">${nf(r.days_over)}</span>` : (r.tat_limit != null && r.days_in_status != null ? '<span style="color:var(--text-muted)">—</span>' : '')}</td>
+                  <td class="num">${r.closed ? '' : r.overdue ? `<span style="color:var(--bad);font-weight:700" title="${r.tat_type === 'business' ? nf(r.days_counted) + ' business days in this status' : ''}">${nf(r.days_over)}${r.tat_type === 'business' ? '<span style="font-size:10px;font-weight:500"> bd</span>' : ''}</span>` : (r.tat_limit != null && r.days_in_status != null ? '<span style="color:var(--text-muted)">—</span>' : '')}</td>
                   <td>${esc(r.submitted_at || '—')}</td>
                   <td>${esc(r.ch_accepted_at || '—')}</td>
                   <td>${esc(r.sent_at || '—')}<div style="font-size:11px;color:var(--text-muted)">${esc([r.sent_channel, r.sent_source === 'Claim Status' ? 'from the status log' : ''].filter(Boolean).join(' · '))}</div></td>
@@ -4990,7 +4990,7 @@ def _priority_rows():
 
 _submission_cache = {'at': 0.0, 'data': None}
 SUBMISSION_COLS = ['claim_id', 'dos', 'patient', 'payer', 'balance', 'status', 'closed', 'last_change_at', 'last_change_from', 'days_in_status',
-                   'tat_text', 'tat_type', 'overdue', 'days_over', 'submitted_at', 'submitted_first_at', 'ch_accepted_at',
+                   'tat_text', 'tat_type', 'days_counted', 'overdue', 'days_over', 'submitted_at', 'submitted_first_at', 'ch_accepted_at',
                    'ch_accepted_first_at', 'sent_at', 'sent_first_at', 'sent_channel', 'sent_source', 'submit_cycles', 'exceptions', 'logs_read_at']
 
 
