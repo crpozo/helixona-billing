@@ -96,7 +96,7 @@ STATE_JS = r"""() => {
     if (!root) return {open: false};
     const types = typeRadios(root).map(r => [radioName(r), r.checked]);
     const pg = pagerOf(root);
-    return {open: true, types, chosen: (types.find(t => t[1]) || [''])[0], total: pg.total, page: pg.page, pages: pg.pages, next: pg.nextOn,
+    return {open: true, types, total: pg.total, page: pg.page, pages: pg.pages, next: pg.nextOn,
             rows: root.querySelectorAll('tr[ng-repeat*="listclaimBillingLogs"], tr[data-ng-repeat*="listclaimBillingLogs"]').length};
 }"""
 
@@ -174,33 +174,48 @@ NEXT_JS = r"""() => {
 }"""
 
 CLOSE_JS = r"""() => {
-    // The logs window's own ✕: the control in its title bar's right corner
-    // that says nothing or ✕. Never a button that says a word.
+    // The logs window's own ✕. The window is div.modal.fade.bluetheme — an
+    // overlay as large as the screen — so "the top of the window" is the
+    // top of the dialog inside it, not of the overlay (the two probes
+    // looked 90 px under the overlay's top and found nothing). Never a
+    // control that says a word.
     const root = logsWindow();
     if (!root) return 'no window';
-    const box = root.getBoundingClientRect();
+    const dialog = root.querySelector('.modal-content') || root.querySelector('.modal-dialog') || root;
+    const box = dialog.getBoundingClientRect();
     const said = e => txt(e) || e.value || '';
-    const dismiss = e => /\b(close|times|remove|dismiss|cancel)\b/i.test([e.className, e.getAttribute('aria-label'), e.title, e.getAttribute('ng-click'), e.getAttribute('data-dismiss')].join(' '));
+    const dismiss = e => /\b(close|times|remove|dismiss)\b/i.test([e.className, e.getAttribute('aria-label'), e.title, e.getAttribute('ng-click'), e.getAttribute('data-dismiss')].join(' '));
     const cands = Array.from(root.querySelectorAll('button, a, span, i, img, input[type="button"]')).filter(e => {
         if (!vis(e)) return false;
         const t = said(e);
         if (t && !/^(×|x|✕|✖)$/i.test(t)) return false;
-        const r = e.getBoundingClientRect();
-        return r.top - box.top < 110 && (t || dismiss(e) || box.right - r.right < 80);
+        return t || dismiss(e);
     });
-    // Its dialog's own header first; then highest, then rightmost.
+    // Highest first, then rightmost: the one in the title bar.
     cands.sort((a, b) => (a.getBoundingClientRect().top - b.getBoundingClientRect().top) || (b.getBoundingClientRect().right - a.getBoundingClientRect().right));
-    const x = cands.find(e => said(e) || dismiss(e)) || cands[0] || null;
+    let x = cands.find(e => e.getBoundingClientRect().top - box.top < 140) || null;
+    if (!x) {
+        // An icon that says nothing and has no telling class: the small
+        // control in the dialog's own top right corner.
+        x = Array.from(root.querySelectorAll('button, a, span, i, img')).find(e => {
+            if (!vis(e) || said(e)) return false;
+            const r = e.getBoundingClientRect();
+            return r.width <= 44 && r.height <= 44 && r.top - box.top >= -6 && r.top - box.top < 60 && box.right - r.right >= -6 && box.right - r.right < 60;
+        }) || null;
+    }
     if (!x) return 'no close';
     (x.closest('button, a') || x).click();
     return 'clicked';
 }"""
 
-OPEN_MODALS_JS = r"""() => {
-    // Windows still on the screen: the logs window, and any Bootstrap
-    // modal that is shown. Counted, never clicked.
-    const shown = Array.from(document.querySelectorAll('.modal')).filter(m => vis(m) && (/\bin\b|\bshow\b/.test(m.className || '') || getComputedStyle(m).display === 'block'));
-    return {logs: !!logsWindow(), modals: shown.length};
+OPEN_WINDOWS_JS = r"""() => {
+    // What is still on the screen, by what it IS — not by counting every
+    // element of class "modal": eCW keeps some of those on the page at all
+    // times, and counting them made every claim look left open (first run
+    // on eCW, 2026-12-16). The logs window holds "Log Type"; the claim
+    // window holds the (F6) button.
+    const claim = Array.from(document.querySelectorAll('button, input[type="button"]')).some(b => vis(b) && /\(F6\)/.test(txt(b) || b.value || ''));
+    return {logs: !!logsWindow(), claim};
 }"""
 
 
@@ -275,20 +290,21 @@ def read_log(ctx, log_type):
     row on the screen is taken (they belong to another Log Type). A row
     whose own LogType is not the one asked for is left out and counted in
     other_type. complete: as many rows read as the window's Total Counts."""
-    out = {'found': False, 'rows': [], 'total': None, 'complete': False, 'other_type': 0, 'pages': 0}
+    out = {'found': False, 'rows': [], 'total': None, 'complete': False, 'other_type': 0, 'pages': 0, 'radio_on': False, 'radio': ''}
     before = [(r.get('type'), r.get('at'), r.get('text')) for r in (ctx.evaluate(_logs_js(ROWS_JS)) or {}).get('rows', [])]
     radio = ctx.evaluate(_logs_js(RADIO_JS), [log_type])
+    out['radio'] = radio
     if radio not in ('clicked', 'on'):
         return out
     out['found'] = True
     got = _wait_rows(ctx, before, 5.0) if radio == 'clicked' else (ctx.evaluate(_logs_js(ROWS_JS)) or {})
     if ctx.evaluate(_logs_js(SIZE_JS)):
         got = _wait_rows(ctx, [(r.get('type'), r.get('at'), r.get('text')) for r in got.get('rows', [])], 5.0)
-    # The radio must be the one that is on before a row is believed.
+    # Whether the radio now shows as checked is written down and not relied
+    # on (the first run on eCW read nothing because of it): a row is taken
+    # by its OWN Log Type, which every row carries.
     state = ctx.evaluate(_logs_js(STATE_JS)) or {}
-    if state.get('chosen') != log_type:
-        logger.warning(f"     ⚠️ Log Type shows '{state.get('chosen')}', not '{log_type}' — its rows are not taken")
-        return out
+    out['radio_on'] = any(t[0] == log_type and t[1] for t in state.get('types', []))
     seen, rows = set(), []
     total = None
     for n in range(MAX_LOG_PAGES):
@@ -297,8 +313,8 @@ def read_log(ctx, log_type):
             t = str(got.get('total') or '').replace(',', '')
             total = int(t) if t.isdigit() else None
         for r in got.get('rows', []):
-            if r.get('type') and r['type'].strip().lower() != log_type.lower():
-                out['other_type'] += 1
+            if (r.get('type') or '').strip().lower() != log_type.lower():
+                out['other_type'] += 1      # another Log Type's row, or one that does not say
                 continue
             key = (r.get('at'), r.get('user'), r.get('text'))
             if key in seen:
@@ -317,8 +333,9 @@ def read_log(ctx, log_type):
             break            # Next did not turn the page
     out['rows'] = rows
     out['total'] = total
-    # "Zero only when eCW says so": no count on the screen is not a full read.
-    out['complete'] = total is not None and len(rows) == total
+    # "Zero only when eCW says so": no count on the screen is not a full
+    # read, and rows of another Log Type on it mean the filter did not take.
+    out['complete'] = total is not None and len(rows) == total and not out['other_type']
     return out
 
 
@@ -337,16 +354,16 @@ def close_logs(ctx):
 
 
 def windows_open(page):
-    """{'logs': bool, 'modals': n} over the page and its frames."""
-    logs, modals = False, 0
+    """{'logs': bool, 'claim': bool} over the page and its frames."""
+    out = {'logs': False, 'claim': False}
     for ctx in _contexts(page):
         try:
-            got = ctx.evaluate(_logs_js(OPEN_MODALS_JS)) or {}
+            got = ctx.evaluate(_logs_js(OPEN_WINDOWS_JS)) or {}
         except Exception:
             continue
-        logs = logs or bool(got.get('logs'))
-        modals += int(got.get('modals') or 0)
-    return {'logs': logs, 'modals': modals}
+        out['logs'] = out['logs'] or bool(got.get('logs'))
+        out['claim'] = out['claim'] or bool(got.get('claim'))
+    return out
 
 
 def read_claim_logs(page, types=(CLAIM_STATUS, CLAIM_SUBMISSION)):
@@ -366,7 +383,12 @@ def read_claim_logs(page, types=(CLAIM_STATUS, CLAIM_SUBMISSION)):
             ctx = open_logs(page)
             if not ctx:
                 break
-        out[t] = read_log(ctx, t)
-    if ctx:
-        close_logs(ctx)
+        out[t] = got = read_log(ctx, t)
+        # Counts and control names only.
+        logger.info(f"     {t}: radio {got['radio'] or '?'}{'' if got['radio_on'] or not got['found'] else ' (not shown as on)'} · "
+                    f"{len(got['rows'])} row(s) of {got['total'] if got['total'] is not None else '?'} over {got['pages']} page(s)"
+                    + (f" · {got['other_type']} row(s) of another Log Type left out" if got['other_type'] else '')
+                    + ('' if got['found'] else ' — the claim has no such Log Type'))
+    if ctx and not close_logs(ctx):
+        logger.info("     the logs window's ✕ was not found — the claim's Cancel closes it")
     return out

@@ -66,7 +66,24 @@ def load_tat(path=None):
             holidays.add(date.fromisoformat(h))
         except ValueError:
             continue
-    return {'table': table, 'holidays': holidays, 'version': cfg.get('version', '')}
+    return {'table': table, 'holidays': holidays, 'version': cfg.get('version', ''),
+            'closed': {norm(x) for x in cfg.get('closed', [])}, 'timezone': cfg.get('timezone') or 'America/Los_Angeles'}
+
+
+def today_at(tat, now=None):
+    """Today where the clinic is. The server's clock is UTC: at five in the
+    afternoon in California it already says tomorrow, and every claim would
+    be a day older than it is (first run, 2026-12-16)."""
+    from datetime import timezone
+    try:
+        from zoneinfo import ZoneInfo
+        zone = ZoneInfo(tat.get('timezone') or 'America/Los_Angeles')
+    except Exception:
+        zone = timezone(timedelta(hours=-8))
+    now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    return now.astimezone(zone).date()
 
 
 _KNOWN = None
@@ -294,14 +311,17 @@ def assess(claim, today, tat, known=None):
     if last:
         days = business_days(last.date(), today, tat['holidays']) if rule and rule['type'] == 'business' else (today - last.date()).days
         days = max(days, 0)
-    overdue = bool(rule and days is not None and days > rule['limit'])
+    # A finished claim (Paid in Full, Settled; data/claim_tat.json 'closed')
+    # keeps its status and its dates and is never overdue.
+    closed = norm(status) in tat.get('closed', ())
+    overdue = bool(rule and days is not None and days > rule['limit']) and not closed
     return {
         'claim_id': str(claim.get('claim_id') or ''), 'dos': claim.get('dos') or '', 'patient': claim.get('patient') or '',
         'payer': claim.get('payer') or '', 'balance': claim.get('balance') or '', 'charges': claim.get('charges') or '',
         'status': status,
         'last_change_at': claim.get('last_change_at') or '', 'last_change_from': claim.get('last_change_from') or '',
         'days_in_status': days, 'tat_limit': rule['limit'] if rule else None, 'tat_type': rule['type'] if rule else '',
-        'tat_text': rule['text'] if rule else 'no TAT', 'overdue': overdue,
+        'tat_text': 'closed' if closed else (rule['text'] if rule else 'no TAT'), 'closed': closed, 'overdue': overdue,
         'days_over': (days - rule['limit']) if overdue else 0,
         'submitted_at': claim.get('submitted_last_at') or '', 'submitted_first_at': claim.get('submitted_first_at') or '',
         'ch_accepted_at': claim.get('ch_accepted_last_at') or '', 'ch_accepted_first_at': claim.get('ch_accepted_first_at') or '',
@@ -315,7 +335,7 @@ def assess(claim, today, tat, known=None):
 def rank(row):
     """Overdue first, the most days over at the top; then the longest in
     its status; claims whose logs were not read yet at the end."""
-    return (0 if row['overdue'] else 1 if row['days_in_status'] is not None else 2,
+    return (0 if row['overdue'] else 3 if not row['logs_read'] else 2 if row.get('closed') else 1,
             -(row['days_over'] or 0), -(row['days_in_status'] or 0), row['claim_id'])
 
 
@@ -330,5 +350,7 @@ def summarize(rows):
         for c in r['exceptions']:
             codes[c] = codes.get(c, 0) + 1
     return {'claims': len(rows), 'read': sum(1 for r in rows if r['logs_read']), 'overdue': sum(1 for r in rows if r['overdue']),
-            'no_tat': sum(1 for r in rows if r['tat_limit'] is None), 'within': sum(1 for r in rows if r['tat_limit'] is not None and r['days_in_status'] is not None and not r['overdue']),
+            'closed': sum(1 for r in rows if r.get('closed')),
+            'no_tat': sum(1 for r in rows if r['tat_limit'] is None and not r.get('closed')),
+            'within': sum(1 for r in rows if r['tat_limit'] is not None and r['days_in_status'] is not None and not r['overdue'] and not r.get('closed')),
             'by_status': by, 'exceptions': codes}

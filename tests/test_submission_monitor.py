@@ -20,7 +20,8 @@ from src.submission import status_rules as rules
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TAT = rules.load_tat()
 
-# Claim 65, Log Type = Claim Status, page 1 as the first probe read it.
+# Claim 65, Log Type = Claim Status: the fifteen rows the second probe read
+# (docs/b02, section 14.3), newest first as eCW drew them.
 CLAIM_65 = [
     ('02-06-2026 23:01:45', 'Changed From: Clearinghouse Accepted to Insurance Accepted'),
     ('02-06-2026 23:01:33', 'Changed From: Submitted to Clearinghouse Accepted'),
@@ -32,16 +33,56 @@ CLAIM_65 = [
     ('02-02-2026 23:09:40', 'Changed From: Submitted to Clearinghouse Accepted'),
     ('02-02-2026 11:03:01', 'Changed From: Ready to Submit (Electronic) to Submitted'),
     ('02-02-2026 02:46:39', 'Changed From: Submitted to Ready to Submit (Electronic)'),
+    ('01-14-2026 03:02:45', 'Changed From: Print HCFA to Submitted'),
+    ('01-07-2026 13:41:22', 'Changed From: Submitted to Print HCFA'),
+    ('10-29-2025 12:41:44', 'Changed From: Pending With Errors to Submitted'),
+    ('08-07-2025 21:00:30', 'Changed From: Pending to Pending With Errors'),
+    ('08-07-2025 21:00:08', 'Changed From: to Pending'),
 ]
-# The earliest Submitted of the claim, as the second probe's page 2 gave it.
-CLAIM_65_FIRST_SUBMITTED = ('10-29-2025 12:41:44', 'Changed From: Ready to Submit (Electronic) to Submitted')
-# Claim 65, Log Type = Claim Submission (dates from the first probe; the
-# wording from the second: "<Electronic|Paper> Submission to <payer>").
+# Claim 65, Log Type = Claim Submission: the dates of the first probe, the
+# wording of the second ("<Electronic|Paper> Submission to <payer>"). The
+# payer's name is a stand-in.
 CLAIM_65_SENT = [
     ('02-06-2026 13:22:34', 'Electronic Submission to PAYER A'),
     ('02-02-2026 11:03:03', 'Electronic Submission to PAYER A'),
     ('01-14-2026 03:02:22', 'Paper Submission to PAYER A'),
     ('11-25-2025 02:04:20', 'Paper Submission to PAYER A'),
+]
+# Claims 2, 4 and 7. The section gives what was found on each, not their
+# rows, so these are rows of that shape — the facts are the probe's, the
+# times are stand-ins:
+#   2: Settled; first status empty; no Claim Submission radio.
+#   4: "Changed from X to Y" in lower case with no colon; first status
+#      empty; no Claim Submission radio.
+#   7: first status empty; four sendings — three electronic to Blue Cross
+#      California and one on paper to Blue Shield of California on 11-05-2025.
+CLAIM_2 = [
+    ('09-30-2025 16:20:11', 'Changed From: Payment Posting to Settled'),
+    ('09-29-2025 10:02:40', 'Changed From: Insurance Accepted to Payment Posting'),
+    ('08-12-2025 23:04:02', 'Changed From: Clearinghouse Accepted to Insurance Accepted'),
+    ('08-12-2025 23:03:51', 'Changed From: Submitted to Clearinghouse Accepted'),
+    ('08-12-2025 11:15:09', 'Changed From: Pending to Submitted'),
+    ('08-05-2025 21:00:07', 'Changed From: to Pending'),
+]
+CLAIM_4 = [
+    ('11-18-2025 09:41:00', 'Changed from In Process to Appeals sent via Portal'),
+    ('10-02-2025 14:05:33', 'Changed from Insurance Rejected to In Process'),
+    ('08-13-2025 23:05:10', 'Changed From: Clearinghouse Accepted to Insurance Rejected'),
+    ('08-13-2025 23:05:01', 'Changed From: Submitted to Clearinghouse Accepted'),
+    ('08-13-2025 11:20:45', 'Changed From: Pending to Submitted'),
+    ('08-05-2025 21:00:09', 'Changed From: to Pending'),
+]
+CLAIM_7 = [
+    ('12-02-2025 23:02:10', 'Changed From: Clearinghouse Accepted to Insurance Accepted'),
+    ('12-02-2025 23:02:01', 'Changed From: Submitted to Clearinghouse Accepted'),
+    ('12-02-2025 11:10:30', 'Changed From: Ready to Submit (Electronic) to Submitted'),
+    ('08-06-2025 21:00:12', 'Changed From: to Pending'),
+]
+CLAIM_7_SENT = [
+    ('12-02-2025 11:10:32', 'Electronic Submission to Blue Cross California'),
+    ('11-05-2025 02:03:15', 'Paper Submission to Blue Shield of California'),
+    ('09-20-2025 11:04:50', 'Electronic Submission to Blue Cross California'),
+    ('08-14-2025 11:02:19', 'Electronic Submission to Blue Cross California'),
 ]
 
 
@@ -105,30 +146,34 @@ class Claim65(unittest.TestCase):
         return rules.assess({'claim_id': '65', 'status': 'Insurance Accepted', 'logs_read_at': 'x', 'status_complete': True, **dg}, today, TAT), dg
 
     def test_days_tat_and_the_dates(self):
-        a, dg = self._assess(CLAIM_65 + [CLAIM_65_FIRST_SUBMITTED])
+        a, dg = self._assess(CLAIM_65)
         self.assertEqual((a['status'], a['last_change_at']), ('Insurance Accepted', '2026-02-06 23:01:45'))
         self.assertEqual((a['days_in_status'], a['tat_limit'], a['overdue'], a['days_over']), (313, 30, True, 283))
         self.assertEqual((a['submitted_at'], a['ch_accepted_at']), ('2026-02-06 13:22:34', '2026-02-06 23:01:33'), 'the LAST of each is shown')
         self.assertEqual(a['submitted_first_at'], '2025-10-29 12:41:44', 'and the first is kept')
         self.assertEqual(a['ch_accepted_first_at'], '2026-02-02 23:09:40')
         self.assertEqual(a['exceptions'], [])
-        self.assertEqual(dg['submit_cycles'], 3)
+        self.assertEqual(dg['submit_cycles'], 4, 'to Submitted four times: 10-29, 01-14 (paper, by Print HCFA), 02-02, 02-06')
+        self.assertEqual(len([e for e in dg['status_log'] if e['to'] == 'Clearinghouse Accepted']), 2, 'paper does not pass the clearinghouse')
+        self.assertEqual(len(dg['status_log']), 15)
+        self.assertEqual((dg['status_log'][0]['from'], dg['status_log'][0]['to']), ('', 'Pending'), 'its first status')
+        self.assertEqual(dg['unparsed'], [])
 
     def test_on_the_day_of_the_recording(self):
         a, _ = self._assess(CLAIM_65, today=date(2026, 11, 24))
         self.assertEqual((a['days_in_status'], a['days_over']), (291, 261))
 
     def test_the_order_of_the_rows_does_not_matter(self):
-        want, _ = self._assess(CLAIM_65 + [CLAIM_65_FIRST_SUBMITTED])
+        want, _ = self._assess(CLAIM_65)
         for seed in range(5):
-            pairs = CLAIM_65 + [CLAIM_65_FIRST_SUBMITTED]
+            pairs = list(CLAIM_65)
             random.Random(seed).shuffle(pairs)
             got, _ = self._assess(pairs)
             self.assertEqual(got, want)
 
     def test_a_row_read_twice_counts_once(self):
-        a, dg = self._assess(CLAIM_65 + CLAIM_65[:1] + [CLAIM_65_FIRST_SUBMITTED])
-        self.assertEqual(len(dg['status_log']), 11)
+        a, dg = self._assess(CLAIM_65 + CLAIM_65[:1])
+        self.assertEqual(len(dg['status_log']), 15)
         self.assertEqual(a['days_in_status'], 313)
 
     def test_the_date_it_was_sent(self):
@@ -140,7 +185,113 @@ class Claim65(unittest.TestCase):
         self.assertEqual((dg['sent_count'], dg['sent_last_payer']), (4, 'PAYER A'))
         a, _ = self._assess(CLAIM_65, sent_pairs=[])
         self.assertEqual((a['sent_at'], a['sent_first_at'], a['sent_channel'], a['sent_source']),
-                         ('2026-02-06 13:22:34', '2026-02-02 11:03:01', '', 'Claim Status'))
+                         ('2026-02-06 13:22:34', '2025-10-29 12:41:44', '', 'Claim Status'))
+
+
+class Claims2And4And7(unittest.TestCase):
+    """What the second probe found on the three other claims."""
+
+    def _a(self, status, pairs, sent=None, found=True):
+        read = {'Claim Status': {'found': True, 'rows': rows_of(pairs), 'total': len(pairs), 'complete': True},
+                'Claim Submission': {'found': found, 'rows': rows_of(sent or []), 'total': len(sent or []) if found else None, 'complete': found}}
+        item = reader.snapshot({'claim_id': '0', 'status': status}, read, 'now')
+        return rules.assess(item, date(2026, 12, 16), TAT), item
+
+    def test_claim_2_settled_and_without_a_submission_log(self):
+        a, item = self._a('Settled', CLAIM_2, found=False)
+        self.assertEqual((a['status'], a['closed'], a['overdue'], a['days_over'], a['tat_text']), ('Settled', True, False, 0, 'closed'))
+        self.assertEqual(a['last_change_at'], '2025-09-30 16:20:11', 'its dates are still shown')
+        self.assertEqual((item['submission_log_found'], item['submission_rows'], item['sent_count']), (False, 0, 0))
+        self.assertEqual((a['sent_at'], a['sent_source'], a['sent_channel']), ('2025-08-12 11:15:09', 'Claim Status', ''),
+                         'no Claim Submission log: the date sent is the change to Submitted, with no channel')
+        self.assertEqual(a['exceptions'], [])
+
+    def test_claim_4_lower_case_and_an_empty_first_status(self):
+        a, item = self._a('Appeals sent via Portal', CLAIM_4, found=False)
+        self.assertEqual(item['unparsed'], [])
+        self.assertEqual((item['status_log'][0]['from'], item['status_log'][0]['to']), ('', 'Pending'))
+        self.assertEqual((item['last_change_from'], item['last_change_to']), ('In Process', 'Appeals sent via Portal'))
+        self.assertEqual((a['days_in_status'], a['tat_limit'], a['overdue'], a['days_over'], a['exceptions']), (393, 30, True, 363, []))
+        self.assertEqual(item['submission_rows'], 0)
+
+    def test_claim_7_four_sendings_three_electronic_one_on_paper(self):
+        a, item = self._a('Insurance Accepted', CLAIM_7, CLAIM_7_SENT)
+        sent = item['submission_log']
+        self.assertEqual(len(sent), 4)
+        self.assertEqual([e['channel'] for e in sent].count('electronic'), 3)
+        paper = [e for e in sent if e['channel'] == 'paper']
+        self.assertEqual([(e['at'][:10], e['payer']) for e in paper], [('2025-11-05', 'Blue Shield of California')])
+        self.assertEqual({e['payer'] for e in sent if e['channel'] == 'electronic'}, {'Blue Cross California'})
+        self.assertEqual((a['sent_at'], a['sent_channel'], a['sent_first_at'], a['sent_source']),
+                         ('2025-12-02 11:10:32', 'electronic', '2025-08-14 11:02:19', 'Claim Submission'))
+        self.assertEqual((a['submitted_at'], a['submit_cycles']), ('2025-12-02 11:10:30', 1))
+
+
+class AFinishedClaimIsNeverOverdue(unittest.TestCase):
+    def test_paid_in_full_and_settled(self):
+        for status in ('Paid in Full', 'Settled'):
+            dg = rules.digest(rows_of([('01-05-2026 10:00:00', f'Changed From: Payment Posting to {status}')]), [])
+            a = rules.assess({'claim_id': '1', 'status': status, 'logs_read_at': 'x', 'status_complete': True, **dg}, date(2026, 12, 16), TAT)
+            self.assertEqual((a['closed'], a['overdue'], a['days_over'], a['tat_text']), (True, False, 0, 'closed'), status)
+            self.assertEqual(a['last_change_at'], '2026-01-05 10:00:00')
+            self.assertGreater(a['days_in_status'], 200)
+        sm = rules.summarize([a])
+        self.assertEqual((sm['closed'], sm['overdue'], sm['within'], sm['no_tat']), (1, 0, 0, 0))
+
+    def test_the_list_of_finished_statuses_is_configuration(self):
+        import json
+        cfg = json.load(open(rules.TAT_FILE, encoding='utf-8'))
+        self.assertEqual(cfg['closed'], ['Paid in Full', 'Settled'])
+        mine = dict(TAT, closed={rules.norm('Insurance Accepted')})
+        dg = rules.digest(rows_of(CLAIM_65), [])
+        a = rules.assess({'claim_id': '65', 'status': 'Insurance Accepted', 'logs_read_at': 'x', **dg}, date(2026, 12, 16), mine)
+        self.assertEqual((a['closed'], a['overdue']), (True, False))
+
+
+class TodayIsTheClinicsDay(unittest.TestCase):
+    def test_five_in_the_afternoon_in_california_is_not_tomorrow(self):
+        # The first run: 2026-12-17 00:01 UTC, and the table said "as of 2026-12-17".
+        from datetime import datetime, timezone
+        self.assertEqual(TAT['timezone'], 'America/Los_Angeles')
+        self.assertEqual(rules.today_at(TAT, datetime(2026, 12, 17, 0, 1, tzinfo=timezone.utc)), date(2026, 12, 16))
+        self.assertEqual(rules.today_at(TAT, datetime(2026, 12, 17, 9, 0, tzinfo=timezone.utc)), date(2026, 12, 17))
+        self.assertEqual(rules.today_at(dict(TAT, timezone='UTC'), datetime(2026, 12, 17, 0, 1, tzinfo=timezone.utc)), date(2026, 12, 17))
+        d = open(os.path.join(ROOT, 'dashboard.py'), encoding='utf-8').read()
+        self.assertIn('today = _rules.today_at(tat)', d)
+
+
+class TheLoginPageIsToldFromTheApp(unittest.TestCase):
+    """2026-12-16: right after "Claims screen is up" the run took the app
+    for the login page and signed in again — twice, a captcha each."""
+    APP = 'https://host.ecwcloud.com/mobiledoc/jsp/webemr/index.jsp#/mobiledoc/jsp/webemr/webpm/claimLookup.jsp'
+    LOGIN = 'https://host.ecwcloud.com/mobiledoc/jsp/webemr/login/newLogin.jsp'
+
+    def test_the_app_on_the_claims_screen_is_not_the_login_page(self):
+        # Even with the login box's id present in the page.
+        self.assertFalse(reader.is_login(self.APP, True, True))
+        self.assertFalse(reader.is_login(self.APP, True, False))
+        page = mock.Mock()
+        page.url = self.APP
+        page.evaluate.return_value = {'field': True, 'app': False}
+        self.assertFalse(reader.on_login_page(page))
+        page.evaluate.assert_not_called()
+
+    def test_the_login_page_is(self):
+        self.assertTrue(reader.is_login(self.LOGIN, True, False))
+        self.assertTrue(reader.is_login('https://host/mobiledoc/jsp/webemr/login/authenticate.jsp?x=1', True, False))
+        self.assertFalse(reader.is_login(self.LOGIN, False, False), 'the box must be on the screen')
+        self.assertFalse(reader.is_login(self.LOGIN, True, True), 'never while the Claims screen is')
+        self.assertFalse(reader.is_login(self.APP + '?next=/login/x', True, False), 'the word after # or ? does not count')
+
+    def test_what_counts_as_a_window_left_open(self):
+        # Not every element of class "modal": the logs window and the claim.
+        self.assertIn("{logs: !!logsWindow(), claim}", logs.OPEN_WINDOWS_JS)
+        self.assertNotIn("querySelectorAll('.modal')", logs.OPEN_WINDOWS_JS)
+        src = open(os.path.join(ROOT, 'src', 'claimlogs', 'run.py'), encoding='utf-8').read()
+        one = src.split('def read_one(', 1)[1].split('\ndef ', 1)[0]
+        self.assertNotIn('settle(', one, 'never between opening the claim and reading its logs')
+        loop = src.split('def run_claim_logs_sync(', 1)[1]
+        self.assertLess(loop.index('settle(page, close_claim)'), loop.index('read_one(page, cid, open_claim, close_claim)'))
 
 
 class TheOtherCases(unittest.TestCase):
@@ -218,11 +369,12 @@ class _Ctx:
                 self.chosen = label
             return 'clicked'
         if logs.ROWS_JS in script:
-            rows = [] if self.chosen == 'All' else self.data.get(self.stuck_on or self.chosen, [])
-            n = self.total.get(self.chosen, len(rows))
+            shown = self.stuck_on or self.chosen
+            rows = [] if shown == 'All' else self.data.get(shown, [])
+            n = self.total.get(shown, len(rows))
             return {'open': self.open, 'scoped': True, 'rows': [dict(r) for r in rows], 'total': str(n), 'page': '1', 'pages': '1', 'next': False}
         if logs.STATE_JS in script:
-            return {'open': self.open, 'types': [[t, t == self.chosen] for t in ['All'] + list(self.data)], 'chosen': self.stuck_on and 'Claim Status' or self.chosen}
+            return {'open': self.open, 'types': [[t, t == (self.stuck_on or self.chosen)] for t in ['All'] + list(self.data)]}
         if logs.SIZE_JS in script:
             return ''
         if logs.NEXT_JS in script:
@@ -247,7 +399,7 @@ class TheLogsAreReadUnderTheRadioAskedFor(unittest.TestCase):
     def test_both_logs(self):
         ctx = _Ctx({'Claim Status': _log_rows('Claim Status', CLAIM_65), 'Claim Submission': _log_rows('Claim Submission', CLAIM_65_SENT)})
         st = logs.read_log(ctx, 'Claim Status')
-        self.assertEqual((st['found'], len(st['rows']), st['total'], st['complete']), (True, 10, 10, True))
+        self.assertEqual((st['found'], len(st['rows']), st['total'], st['complete']), (True, 15, 15, True))
         sub = logs.read_log(ctx, 'Claim Submission')
         self.assertEqual((sub['found'], len(sub['rows']), sub['complete']), (True, 4, True))
 
@@ -270,15 +422,37 @@ class TheLogsAreReadUnderTheRadioAskedFor(unittest.TestCase):
     def test_the_radio_must_be_the_one_that_is_on(self):
         ctx = _Ctx({'Claim Status': _log_rows('Claim Status', CLAIM_65), 'Claim Submission': []}, stuck_on='Claim Status')
         sub = logs.read_log(ctx, 'Claim Submission')
-        self.assertEqual((sub['found'], sub['rows']), (True, []), 'the click did not take: nothing is believed')
+        self.assertEqual((sub['found'], sub['rows'], sub['other_type'], sub['complete'], sub['radio_on']), (True, [], 15, False, False),
+                         'the click did not take: the rows on the screen say Claim Status, and none is believed')
+
+    def test_a_radio_that_does_not_look_checked_does_not_empty_a_good_read(self):
+        # The first run on eCW: the rows were there, each saying its own Log
+        # Type, and all were thrown away because the radio did not show as on.
+        ctx = _Ctx({'Claim Status': _log_rows('Claim Status', CLAIM_65)})
+        real = ctx.evaluate
+        ctx.evaluate = lambda script, arg=None: ({'open': True, 'types': [['All', True], ['Claim Status', False]]} if logs.STATE_JS in script else real(script, arg))
+        st = logs.read_log(ctx, 'Claim Status')
+        self.assertEqual((len(st['rows']), st['complete'], st['radio_on']), (15, True, False))
+
+    def test_zero_only_when_ecw_says_zero(self):
+        ctx = _Ctx({'Claim Status': []})
+        st = logs.read_log(ctx, 'Claim Status')
+        self.assertEqual((st['rows'], st['total'], st['complete']), ([], 0, True), '"Total Counts : 0" under the radio asked for')
+        self.assertEqual(reader.whole({'Claim Status': st, 'Claim Submission': {'found': False}}), '')
+        real = ctx.evaluate
+        ctx.evaluate = lambda script, arg=None: ({'open': True, 'rows': [], 'total': ''} if logs.ROWS_JS in script else real(script, arg))
+        st = logs.read_log(ctx, 'Claim Status')
+        self.assertEqual((st['total'], st['complete']), (None, False), 'no count on the screen is not a count of zero')
+        self.assertIn('unknown number', reader.whole({'Claim Status': st, 'Claim Submission': {'found': False}}))
 
     def test_fewer_rows_than_the_window_counts_is_not_complete(self):
-        ctx = _Ctx({'Claim Status': _log_rows('Claim Status', CLAIM_65)}, total={'Claim Status': 15})
+        ctx = _Ctx({'Claim Status': _log_rows('Claim Status', CLAIM_65[:10])}, total={'Claim Status': 15})
         st = logs.read_log(ctx, 'Claim Status')
         self.assertEqual((len(st['rows']), st['total'], st['complete']), (10, 15, False))
+        self.assertIn('10 row(s) read of 15', reader.whole({'Claim Status': st, 'Claim Submission': {'found': False}}))
 
     def test_fifteen_entries_over_two_pages(self):
-        pages = [_log_rows('Claim Status', CLAIM_65), _log_rows('Claim Status', [(f'10-{d:02d}-2025 12:00:00', 'Changed From: Pending to Submitted') for d in range(1, 6)])]
+        pages = [_log_rows('Claim Status', CLAIM_65[:10]), _log_rows('Claim Status', CLAIM_65[10:])]
         state = {'page': 0, 'chosen': 'All'}
 
         class Paged:
@@ -287,7 +461,7 @@ class TheLogsAreReadUnderTheRadioAskedFor(unittest.TestCase):
                     state['chosen'] = arg[0]
                     return 'clicked'
                 if logs.STATE_JS in script:
-                    return {'open': True, 'types': [], 'chosen': state['chosen']}
+                    return {'open': True, 'types': [[state['chosen'], True]]}
                 if logs.ROWS_JS in script:
                     rows = pages[state['page']] if state['chosen'] == 'Claim Status' else []
                     return {'open': True, 'rows': [dict(r) for r in rows], 'total': '15', 'page': str(state['page'] + 1), 'pages': '2'}
@@ -330,6 +504,8 @@ class NothingIsSaved(unittest.TestCase):
         self.assertIn('close_claim(page)', one.split('finally:', 1)[1])
         loop = src.split('def run_claim_logs_sync(', 1)[1]
         self.assertIn('settle(page, close_claim)', loop)
+        # The ✕ is looked for from the top of the dialog, not of the overlay.
+        self.assertIn("const dialog = root.querySelector('.modal-content') || root.querySelector('.modal-dialog') || root;", logs.CLOSE_JS)
 
 
 class _Table:
@@ -352,7 +528,7 @@ class _Table:
         return {'Items': [dict(i) for i in self.items.values()]}
 
 
-def _run(body, listed, table=None, fail=(), bounce=False):
+def _run(body, listed, table=None, fail=(), bounce=False, partial=()):
     """A run with eCW replaced: `listed` is the list; every claim's logs are
     claim 65's; claims in `fail` do not open."""
     table = table or _Table()
@@ -365,7 +541,9 @@ def _run(body, listed, table=None, fail=(), bounce=False):
         if cid in fail:
             raise RuntimeError('the claim did not open')
         row = next((r for r in listed if r['claim_id'] == cid), {'claim_id': cid, 'status': 'Insurance Accepted'})
-        return row, {'Claim Status': {'found': True, 'rows': rows_of(CLAIM_65), 'total': 10, 'complete': True},
+        if cid in partial:
+            raise reader.NotRead('Claim Status: 0 row(s) read of an unknown number')
+        return row, {'Claim Status': {'found': True, 'rows': rows_of(CLAIM_65), 'total': 15, 'complete': True},
                      'Claim Submission': {'found': False, 'rows': [], 'total': None, 'complete': False}}
 
     with mock.patch.object(reader, 'ensure_table', return_value=table), mock.patch.object(reader.time, 'sleep'), \
@@ -388,7 +566,7 @@ class TheRun(unittest.TestCase):
         self.assertEqual((res['ok'], res['opened'], res['errors']), (True, 4, 0))
         it = table.items['claim#65']
         self.assertEqual((it['last_change_to'], it['submitted_last_at'], it['status_rows'], it['list_status_at_read']),
-                         ('Insurance Accepted', '2026-02-06 13:22:34', 10, 'Insurance Accepted'))
+                         ('Insurance Accepted', '2026-02-06 13:22:34', 15, 'Insurance Accepted'))
         self.assertNotIn('_summary', table.items, 'a handful of claims is not the state of the whole list')
 
     def test_an_empty_box_is_not_a_run_over_everything(self):
@@ -403,6 +581,29 @@ class TheRun(unittest.TestCase):
         self.assertIn('claim#3', table.items)
         a = rules.assess(table.items['claim#2'], date(2026, 12, 16), TAT)
         self.assertEqual(a['exceptions'], [rules.READ_ERROR])
+
+    def test_a_claim_read_in_part_is_not_read(self):
+        # 2026-12-16: claim 65 was stored with 0 rows — "1 of 1 claims read",
+        # "errors 0" — over whatever the ledger held of it.
+        _, table, _ = _run({'claims': ['65']}, [])
+        before = dict(table.items['claim#65'])
+        self.assertEqual(before['status_rows'], 15)
+        res, table, opened = _run({'claims': ['65', '2']}, [], table, partial={'65'})
+        self.assertEqual((res['ok'], res['opened'], res['errors']), (False, 1, 1))
+        after = table.items['claim#65']
+        self.assertIn('0 row(s) read', after['read_error'])
+        for k in ('status_rows', 'status_log', 'logs_read_at', 'last_change_at', 'submitted_last_at'):
+            self.assertEqual(after[k], before[k], f'{k}: what was read before is not written over')
+        self.assertIn(rules.READ_ERROR, rules.assess(after, date(2026, 12, 16), TAT)['exceptions'])
+        # A claim never read before, read in part: not "read".
+        res, table, _ = _run({'claims': ['9']}, [], table, partial={'9'})
+        self.assertNotIn('logs_read_at', table.items['claim#9'])
+        self.assertFalse(rules.assess(table.items['claim#9'], date(2026, 12, 16), TAT)['logs_read'])
+        # And both are opened again by the next batch.
+        listed = [{'claim_id': '65', 'status': 'Insurance Accepted'}, {'claim_id': '9', 'status': 'Pending'}, {'claim_id': '2', 'status': 'Insurance Accepted'}]
+        res, table, opened = _run({}, listed, table)
+        self.assertEqual(sorted(opened), ['65', '9'])
+        self.assertEqual(table.items['claim#65']['read_error'], '')
 
     def test_the_first_run_opens_what_the_batch_allows_and_the_next_goes_on(self):
         listed = _listed(7)
@@ -452,6 +653,7 @@ class TheRun(unittest.TestCase):
     def test_it_gives_way_when_ecw_keeps_sending_it_to_the_login_page(self):
         res, table, opened = _run({'claims': ['1', '2', '3', '4']}, [], bounce=True)
         self.assertFalse(res['ok'])
+        self.assertGreaterEqual(res['errors'], 1, 'a run that gave way did not end well: it is counted')
         self.assertIn('login page', res['stopped'])
         self.assertEqual(opened, ['1', '2'], 'two claims read after signing in again; the third time it gives way')
         self.assertEqual(res['left'], 2)
@@ -461,6 +663,11 @@ class TheRun(unittest.TestCase):
                  '3': {}}
         listed = [{'claim_id': '1', 'status': 'Pending'}, {'claim_id': '2', 'status': 'Submitted'}, {'claim_id': '3', 'status': 'Pending'}, {'claim_id': '4', 'status': 'Pending'}]
         self.assertEqual(reader.targets(listed, known), [('2', 'changed'), ('3', 'new'), ('4', 'new')])
+        known['1']['read_error'] = 'x'
+        self.assertEqual(reader.targets(listed, known)[1], ('1', 'retry'))
+        known['1'] = {'logs_read_at': '2026-12-10', 'list_status_at_read': 'Pending', 'status_complete': False}
+        self.assertIn(('1', 'new'), reader.targets(listed, known), 'stored before this rule, with a log not read whole')
+        known['1'] = {'logs_read_at': '2026-12-10', 'list_status_at_read': 'Pending'}
         self.assertEqual(reader.targets(listed, known, full_since='2026-12-15'), [('2', 'changed'), ('3', 'new'), ('4', 'new'), ('1', 'full')])
 
 

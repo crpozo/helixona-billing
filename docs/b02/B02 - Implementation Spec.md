@@ -568,3 +568,62 @@ Corrida `submission_probe` desde el dashboard (Priority → Run & log): 63 s, so
 | F3 | Fila duplicada (23:01:45 dos veces) | Riesgo de contar doble | Eliminar duplicados por (fecha y hora, descripción) y revisar si el selector de filas captura una fila fija o clonada |
 | F4 | `logs_close: no close` | No cerró Billing Logs con su ✕ (Cancel sí funcionó) | Ubicar la ✕ del modal Billing Logs |
 | F5 | La pestaña Account no cambió al hacer click (Claim siguió activa) | No se pudo comparar Claim contra Account | No es bloqueante: usar Claim |
+
+### 14.3 Probe 2 (2026-12-16, versión `bff1324`, 2 min, 4 claims, nada cambiado en eCW) **[Probe]**
+
+**Resuelto:**
+- **Universo de claims:** con el operador de Balance vacío y el valor intacto salen **9.928** claims, en 199 páginas de 50. Es más que con `>= 0` (9.744): la diferencia son 184 claims con saldo negativo (créditos o sobrepagos). **Usar el operador vacío.**
+- **Lista:** la lectura de Denials funciona y trae 50 de 50 filas con número de claim. Las filas no tienen scope de Angular, así que se leen por celdas (claim, DOS, paciente, payer, status, charges, paid, adjustment, balance). Los encabezados no coinciden, pero Denials ya lo resuelve.
+- **Billing Logs se puede leer desde el scope:**
+  - Las filas son `obj in listclaimBillingLogs`, con las claves `LogType`, `logDate`, `LogTime`, `UserName`, `desc`, `LogNotes`, `action`, `LogCategory` y `totalCount`, entre otras. **Leer de ahí, no del texto.**
+  - "No. of Results" tiene las opciones 10, 15, 20, 25 y **30**.
+  - Claim 65: **15 de 15** filas, `all_read`, sin duplicados (F2 y F3 resueltos).
+- **Variantes del texto, confirmadas:**
+  - `Changed from X to Y`, en minúscula y sin los dos puntos (claim 4).
+  - `Changed From: to Pending`, con el estado anterior vacío. Es el estado inicial; aparece en los claims 2, 4, 7 y 65.
+- **Redacción de Claim Submission (claim 7):** `Electronic Submission to <Payer>` o `Paper Submission to <Payer>`. Da el **canal** (electrónico o papel) y el payer.
+- **Tiempo:** **10,8 s por claim**, leyendo todas las páginas de Claim Status y de Claim Submission. Con 9.928 claims son **unas 30 h**.
+- **Rutas que eCW llama:** `claimBillingLogs.jsp`, `claimBillingLogsReport.jsp`, `getBillingCategory.jsp` y `ClaimProcessErrorController`.
+
+**Historial completo de Claim Status del claim 65 (15 filas), para la prueba de aceptación:**
+
+| Date/Time | De → A |
+|---|---|
+| 02-06-2026 23:01:45 | Clearinghouse Accepted → Insurance Accepted ← **último cambio** |
+| 02-06-2026 23:01:33 | Submitted → Clearinghouse Accepted |
+| 02-06-2026 13:22:34 | Ready to Submit (Electronic) → Submitted |
+| 02-06-2026 12:49:42 | To Annex AR → Ready to Submit (Electronic) |
+| 02-05-2026 20:01:07 | To Coding Team → To Annex AR |
+| 02-05-2026 13:03:00 | Insurance Rejected → To Coding Team |
+| 02-02-2026 23:09:49 | Clearinghouse Accepted → Insurance Rejected |
+| 02-02-2026 23:09:40 | Submitted → Clearinghouse Accepted |
+| 02-02-2026 11:03:01 | Ready to Submit (Electronic) → Submitted |
+| 02-02-2026 02:46:39 | Submitted → Ready to Submit (Electronic) |
+| 01-14-2026 03:02:45 | Print HCFA → Submitted |
+| 01-07-2026 13:41:22 | Submitted → Print HCFA |
+| 10-29-2025 12:41:44 | Pending With Errors → Submitted |
+| 08-07-2025 21:00:30 | Pending → Pending With Errors |
+| 08-07-2025 21:00:08 | (vacío) → Pending |
+
+→ **Cuatro veces a Submitted:** 10-29-2025, 01-14-2026 (en papel, vía Print HCFA), 02-02-2026 y 02-06-2026. **Clearinghouse Accepted solo dos veces** (02-02 y 02-06), porque el papel no pasa por el clearinghouse.
+
+**Resultado esperado al 12-16-2026:** estado Insurance Accepted desde el 02-06-2026 → **313 días**, TAT de 30 días, **283 días de atraso**. Último Submitted: 02-06-2026 13:22:34. Último Clearinghouse Accepted: 02-06-2026 23:01:33.
+
+⚠️ **Las fechas de envío en papel no coinciden entre fuentes (claim 65):**
+- **Claim Status:** Submitted el 10-29-2025 y el 01-14-2026.
+- **Claim Submission (probe 1):** 11-25-2025 y 01-14-2026.
+- **Billing Notes del claim:** "Paper claim mailed" el 11/03/2025 y el 01/15/2026.
+
+**[Pendiente, Vignesh/Kai]** ¿Cuál cuenta como "fecha de envío" para el papel?
+
+**Fallas que quedan:**
+
+| # | Falla | Qué hacer |
+|---|---|---|
+| F6 | En los claims 2 y 4 **no existe el radio "Claim Submission"** y el probe volvió a leer las filas de Claim Status como si fueran de envío | Si el radio no existe → **el claim no tiene registros de envío**: guardar una lista vacía, **nunca** reutilizar las filas anteriores. Antes de guardar, verificar que `LogType` de cada fila coincida con el tipo pedido |
+| F7 | En el claim 65, después de probar "View Status Log", la ventana Billing Logs desapareció y no se leyó Claim Submission | Quitar "View Status Log" del lector (no aporta nada). Si la ventana se cierra sola, volver a abrirla |
+| F4 | La ✕ de Billing Logs sigue sin encontrarse ("1 candidate lower down"), y la ventana quedó abierta en 3 claims (Cancel del claim cerró todo y el siguiente claim abrió bien) | Usar la ✕ de `div.modal.fade.bluetheme`, o aceptar Cancel como cierre y **verificar que no quede ningún modal** antes del siguiente claim |
+| F8 | **El log de Denials escribe el nombre del paciente** en la línea "first row" (es código existente, no del probe) | Quitar nombres de pacientes de los logs del lector `claimlogs` y, de paso, de Denials |
+
+**Sigue pendiente:**
+- **Zona horaria:** no hay indicio (`found: 0`). Los cambios automáticos del usuario "support" ocurren a las 23:0x y los envíos electrónicos cerca de las 11:00. Como mucho mueve el conteo en ±1 día. Se deja configurable.

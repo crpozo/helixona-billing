@@ -50,7 +50,8 @@ it to their lists when the bot is installed.
 - `1 Day` (Ready to Submit (Electronic)): calendar here; business?
 - `3-5 business days`: alerts at 5.
 - Holidays: none listed.
-- Paid in Full / Settled carry 2 business days: should a paid claim show as overdue?
+- Paid in Full and Settled are **closed** (decided 2026-12-16): shown with their dates, never overdue. The list is `closed` in the file.
+- "Today" is the clinic's day (`timezone`, America/Los_Angeles), not the server's.
 - Statuses with no TAT: shown as "no TAT".
 - First or last Submitted / Clearinghouse Accepted on screen: the last is shown, the first is kept (CSV and tooltip).
 - The time zone of eCW's log times: unknown; days are counted by date.
@@ -59,4 +60,4 @@ it to their lists when the bot is installed.
 
 - Follow Up Logs (B04) and its own trigger.
 - Reading logs through `claimBillingLogsReport.jsp` without opening the claim: not looked into.
-- Tests with the real rows of claims 2, 4 and 7: the rows were not available when the tests were written.
+- The real rows of claims 2, 4 and 7: section 14.3 gives what was found on each, not their rows; the tests use rows of that shape.

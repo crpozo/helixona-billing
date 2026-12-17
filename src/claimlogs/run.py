@@ -80,7 +80,15 @@ TOTAL_JS = r"""() => {
     return (body.match(/total\s*counts?\s*:?\s*([\d,]+)/i) || [])[1] || '';
 }"""
 
-LOGIN_JS = r"""() => !!(document.querySelector('#doctorID') || document.querySelector('#passwordField'))"""
+LOGIN_JS = r"""() => {
+    // Is the user or the password box of the login page on the screen —
+    // and is the Claims screen or a claim NOT. The app's own page keeps an
+    // element with the login page's id somewhere in it.
+    const shown = el => { if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
+    const field = [document.querySelector('#doctorID'), document.querySelector('#passwordField')].some(shown);
+    const app = !!document.querySelector('input[id^="claimLookupIpt"]') || !!document.querySelector('tr[ng-repeat*="lstClaimReport"]');
+    return {field, app};
+}"""
 
 
 def _now():
@@ -151,20 +159,22 @@ def load_snapshots(table):
 def targets(listed, known, full_since=''):
     """The claims to open, in order, with the reason for each.
 
-    new: never read. changed: the list's status is not the one the logs
-    were read under. full: a full pass is on and this claim was not read
+    new: never read whole. changed: the list's status is not the one the
+    logs were read under. retry: read before, and the last try failed. full: a full pass is on and this claim was not read
     since it began. `listed` is the list in eCW's own order."""
     out = []
     for row in listed:
         cid = str(row['claim_id'])
         old = known.get(cid) or {}
-        if not old.get('logs_read_at'):
+        if not old.get('logs_read_at') or old.get('status_complete') is False:
             out.append((cid, 'new'))
+        elif old.get('read_error'):
+            out.append((cid, 'retry'))          # the last try at it failed
         elif str(old.get('list_status_at_read') or '') != str(row.get('status') or ''):
             out.append((cid, 'changed'))
         elif full_since and str(old.get('logs_read_at')) < full_since:
             out.append((cid, 'full'))
-    order = {'changed': 0, 'new': 1, 'full': 2}
+    order = {'changed': 0, 'retry': 1, 'new': 2, 'full': 3}
     out.sort(key=lambda t: order[t[1]])
     return out
 
@@ -187,9 +197,26 @@ def snapshot(row, read, when):
 
 # ── eCW ──
 
+def is_login(url, field_shown, app_shown):
+    """eCW is at its login page only when the address of the page itself is
+    under /login/ (newLogin.jsp, the password step) AND the user or the
+    password box is on the screen — never while the Claims screen is.
+
+    The first run on eCW (2026-12-16) took the app for the login page
+    right after "Claims screen is up", because an element with the login
+    box's id exists in the app; each time cost a full sign-in and a
+    captcha, on the eCW user every bot shares."""
+    path = str(url or '').split('#', 1)[0].split('?', 1)[0].lower()
+    return '/login/' in path and bool(field_shown) and not app_shown
+
+
 def on_login_page(page):
     try:
-        return 'login' in (page.url or '').lower() or bool(page.evaluate(LOGIN_JS))
+        url = page.url or ''
+        if '/login/' not in url.split('#', 1)[0].lower():
+            return False
+        got = page.evaluate(LOGIN_JS) or {}
+        return is_login(url, got.get('field'), got.get('app'))
     except Exception:
         return False
 
@@ -247,33 +274,53 @@ def read_list(page, since):
 
 
 def settle(page, close_claim):
-    """Nothing may be left open before the next claim: the logs window's ✕,
-    the claim's Cancel, and, if a window is still there, the Claims screen
-    opened afresh. True when the screen is clear."""
-    for step in range(3):
+    """BEFORE the next claim is opened — never between opening a claim and
+    reading it — nothing of the last one may be on the screen: its logs
+    window or the claim itself. Cancel closes both; if one is still there
+    the Claims screen is opened afresh. True when the screen is clear."""
+    for _ in range(3):
         state = logs.windows_open(page)
-        if not state['logs'] and not state['modals']:
+        if not state['logs'] and not state['claim']:
             return True
-        if state['logs']:
-            for ctx in logs._contexts(page):
-                if logs.is_open(ctx):
-                    logs.close_logs(ctx)
         try:
             close_claim(page)
         except Exception:
             pass
-        time.sleep(0.6)
+        time.sleep(0.7)
+    logger.warning(f"     ⚠️ still on the screen after Cancel: {[k for k, v in logs.windows_open(page).items() if v]} — opening the Claims screen afresh")
+    try:
+        page.keyboard.press('Escape')          # a key, not a button: it saves nothing
+        time.sleep(0.5)
+        page.evaluate("() => { window.location.hash = '/mobiledoc/jsp/webemr/scheduling/resourceSchedule.jsp'; }")
+        time.sleep(1.5)
+    except Exception:
+        pass
+    grid.open_claims(page)
     state = logs.windows_open(page)
-    if state['logs'] or state['modals']:
-        logger.warning("     ⚠️ a window stayed open — opening the Claims screen afresh")
-        try:
-            page.reload(wait_until='domcontentloaded', timeout=30000)
-            time.sleep(3)
-        except Exception:
-            pass
-        grid.open_claims(page)
-        state = logs.windows_open(page)
-    return not state['logs'] and not state['modals']
+    return not state['logs'] and not state['claim']
+
+
+class NotRead(RuntimeError):
+    """The claim's logs were not read whole."""
+
+
+def whole(read):
+    """'' when the two logs were read whole, else why not.
+
+    Claim Status: its radio was there and as many rows were read as the
+    window counts — none only when the window says "Total Counts : 0".
+    Claim Submission: the same, or the claim has no such Log Type."""
+    st = (read or {}).get(logs.CLAIM_STATUS)
+    sub = (read or {}).get(logs.CLAIM_SUBMISSION)
+    if not st or not st.get('found'):
+        return 'the Claim Status log was not reached'
+    if not st.get('complete'):
+        return f"Claim Status: {len(st.get('rows') or [])} row(s) read of {st.get('total') if st.get('total') is not None else 'an unknown number'}"
+    if sub is None:
+        return 'the Claim Submission log was not reached'
+    if sub.get('found') and not sub.get('complete'):
+        return f"Claim Submission: {len(sub.get('rows') or [])} row(s) read of {sub.get('total') if sub.get('total') is not None else 'an unknown number'}"
+    return ''
 
 
 def read_one(page, claim_id, open_claim, close_claim):
@@ -288,7 +335,11 @@ def read_one(page, claim_id, open_claim, close_claim):
         row = next((r for r in rows if str(r.get('claim_id') or '').strip() == str(claim_id)), None)
         read = logs.read_claim_logs(page)
         if read is None:
-            raise RuntimeError('Billing Logs did not open')
+            raise NotRead('Billing Logs did not open')
+        why = whole(read)
+        if why:
+            # Zero only when eCW says so: a claim read in part is not read.
+            raise NotRead(why)
         return row, read
     finally:
         try:
@@ -375,6 +426,8 @@ def run_claim_logs_sync(aws_client, body, login, get_page, open_claim, close_cla
         signed_in_again = False
         for attempt in range(1 + RETRIES):
             try:
+                # Before a claim is opened, and only then: the last one closed.
+                settle(page, close_claim)
                 if on_login_page(page):
                     signed_in_again = True
                     bounces += 1
@@ -398,9 +451,6 @@ def run_claim_logs_sync(aws_client, body, login, get_page, open_claim, close_cla
                 err = str(e)[:200]
                 logger.warning(f"  ⚠️ claim {cid} (try {attempt + 1}/{1 + RETRIES}): {err}")
                 time.sleep(1.5 * (attempt + 1))
-            finally:
-                if not stopped:
-                    settle(page, close_claim)
         if stopped:
             break
         try:
@@ -411,8 +461,12 @@ def run_claim_logs_sync(aws_client, body, login, get_page, open_claim, close_cla
                             f"{'' if item['status_complete'] else ' — NOT all of them'}, {item['submission_rows']} submission row(s)"
                             f"{'' if item['submission_log_found'] else ' (no Claim Submission log)'} · {item.get('last_change_to') or 'no status log'}")
             else:
+                # Not read: what the ledger held of this claim stays as it
+                # was — only the error is written — and the claim is still
+                # "to open" for the next run.
                 errors += 1
                 _update(table, key_of(cid), {'claim_id': cid, 'read_error': err or 'not read', 'read_error_at': _now()})
+                logger.error(f"  ✗ claim {cid} ({reason}): NOT read — {err or 'not read'}")
         except Exception as e:
             errors += 1
             logger.error(f"  ❌ claim {cid}: could not be stored: {str(e)[:160]}")
@@ -422,7 +476,13 @@ def run_claim_logs_sync(aws_client, body, login, get_page, open_claim, close_cla
             progress('claims', f"{i}/{len(todo)} · read {done} · errors {errors} · {avg:.1f} s a claim")
         time.sleep(pause)
 
+    try:
+        settle(page, close_claim)
+    except Exception:
+        pass
     left = left_after + (len(todo) - done - errors if stopped else 0)
+    if stopped:
+        errors += 1           # the run itself did not end well
     if not named and full.get('started_at') and not full.get('done_at') and not left and not stopped and list_complete:
         full['done_at'] = _now()
         _put(table, '_full', full)
@@ -438,6 +498,6 @@ def run_claim_logs_sync(aws_client, body, login, get_page, open_claim, close_cla
     if stopped:
         progress('stopped', stopped + f' — {left} claim(s) left for the next run')
         logger.error(f"❌ {stopped}")
-    progress('done', f"read {done} claim(s) · errors {errors} · {left} left for the next run"
+    progress('done', f"read {done} claim(s) whole · errors {errors} · {left} left for the next run"
                      + ('' if list_complete or named else ' · the list was not read whole'))
-    return {'ok': not stopped, **result}
+    return {'ok': not stopped and not errors, **result}
