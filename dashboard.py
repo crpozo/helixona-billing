@@ -3164,7 +3164,7 @@ window.scrollToEl = function(sel){
             const day = v => String(v || '').slice(0, 10);
             const sm = data.summary || {}, rows = data.rows || [], run = data.last_run || {}, last = data.reader || {};
             const meta = document.getElementById('submission-meta');
-            if (meta) meta.textContent = rows.length ? `${nf(sm.read)} of ${nf(sm.claims)} claims read · as of ${data.as_of || ''} · TAT table ${data.tat_version || ''}` : '';
+            if (meta) meta.textContent = rows.length ? `${nf(sm.read)} of ${nf(sm.claims)} claims read · as of ${data.as_of || ''} (${data.timezone || ''}) · TAT table ${data.tat_version || ''}` : '';
             if (window.activeBot === 'claimlogs') {
                 const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
                 const judged = (sm.overdue || 0) + (sm.within || 0);
@@ -3182,8 +3182,8 @@ window.scrollToEl = function(sel){
                 runEl.innerHTML = (order.length ? `<strong>Last run</strong> ${esc(run.started_at || '')} · ` + order.map(k => `<strong>${esc(k)}:</strong> ${esc(steps[k])}`).join(' · ') : '') + left + full + whole;
             }
             const has = (r, c) => (r.exceptions || []).includes(c);
-            const tileOf = {all: r => true, overdue: r => r.overdue, within: r => r.tat_limit != null && r.days_in_status != null && !r.overdue,
-                no_tat: r => r.tat_limit == null, exceptions: r => (r.exceptions || []).length > 0, unread: r => !r.logs_read};
+            const tileOf = {all: r => true, overdue: r => r.overdue, within: r => r.tat_limit != null && r.days_in_status != null && !r.overdue && !r.closed,
+                closed: r => r.closed, no_tat: r => r.tat_limit == null && !r.closed, exceptions: r => (r.exceptions || []).length > 0, unread: r => !r.logs_read};
             const f = window._subTile;
             const tiles = document.getElementById('submission-tiles');
             if (tiles) {
@@ -3193,6 +3193,7 @@ window.scrollToEl = function(sel){
                     tile('claims', sm.claims, 'all', 'var(--text-secondary)', nf(sm.read) + ' read'),
                     tile('past their TAT', sm.overdue, 'overdue', 'var(--bad)', 'longest over first'),
                     tile('within their TAT', sm.within, 'within', 'var(--ok, var(--accent))', ''),
+                    tile('closed', sm.closed, 'closed', 'var(--text-muted)', 'paid or settled: never overdue'),
                     tile('no TAT', sm.no_tat, 'no_tat', 'var(--text-muted)', 'status not in the TAT table'),
                     tile('to look at', Object.values(sm.exceptions || {}).reduce((a, b) => a + b, 0) ? rows.filter(tileOf.exceptions).length : 0, 'exceptions', 'var(--warning)', Object.entries(sm.exceptions || {}).map(e => e[0].toLowerCase().replace(/_/g, ' ') + ' ' + e[1]).join(' · ')),
                     tile('not read yet', (sm.claims || 0) - (sm.read || 0), 'unread', 'var(--text-muted)', 'their logs were not opened'),
@@ -3236,8 +3237,8 @@ window.scrollToEl = function(sel){
                   <td class="num">${money(r.balance)}</td>
                   <td>${esc(r.status || '—')}<div style="font-size:11px;color:var(--text-muted)" title="${r.last_change_from ? 'from ' + esc(r.last_change_from) : ''}">${r.last_change_at ? 'since ' + esc(r.last_change_at) : ''}</div></td>
                   <td class="num">${r.days_in_status == null ? '—' : '<strong>' + nf(r.days_in_status) + '</strong>'}</td>
-                  <td>${r.tat_limit == null ? '<span style="color:var(--text-muted)">no TAT</span>' : esc(r.tat_text)}</td>
-                  <td class="num">${r.overdue ? `<span style="color:var(--bad);font-weight:700">${nf(r.days_over)}</span>` : (r.tat_limit != null && r.days_in_status != null ? '<span style="color:var(--text-muted)">—</span>' : '')}</td>
+                  <td>${r.closed ? '<span style="color:var(--text-muted)">closed</span>' : r.tat_limit == null ? '<span style="color:var(--text-muted)">no TAT</span>' : esc(r.tat_text)}</td>
+                  <td class="num">${r.closed ? '' : r.overdue ? `<span style="color:var(--bad);font-weight:700">${nf(r.days_over)}</span>` : (r.tat_limit != null && r.days_in_status != null ? '<span style="color:var(--text-muted)">—</span>' : '')}</td>
                   <td>${esc(r.submitted_at || '—')}</td>
                   <td>${esc(r.ch_accepted_at || '—')}</td>
                   <td>${esc(r.sent_at || '—')}<div style="font-size:11px;color:var(--text-muted)">${esc([r.sent_channel, r.sent_source === 'Claim Status' ? 'from the status log' : ''].filter(Boolean).join(' · '))}</div></td>
@@ -4988,7 +4989,7 @@ def _priority_rows():
 
 
 _submission_cache = {'at': 0.0, 'data': None}
-SUBMISSION_COLS = ['claim_id', 'dos', 'patient', 'payer', 'balance', 'status', 'last_change_at', 'last_change_from', 'days_in_status',
+SUBMISSION_COLS = ['claim_id', 'dos', 'patient', 'payer', 'balance', 'status', 'closed', 'last_change_at', 'last_change_from', 'days_in_status',
                    'tat_text', 'tat_type', 'overdue', 'days_over', 'submitted_at', 'submitted_first_at', 'ch_accepted_at',
                    'ch_accepted_first_at', 'sent_at', 'sent_first_at', 'sent_channel', 'sent_source', 'submit_cycles', 'exceptions', 'logs_read_at']
 
@@ -5011,11 +5012,11 @@ def _submission_data(fresh=False):
 
     tat = _rules.load_tat()
     known = _rules.known_statuses(tat)
-    today = _date.today()
+    today = _rules.today_at(tat)        # the clinic's day, not the server's (UTC)
     rows = [_rules.assess(c, today, tat, known) for c in load_snapshots(table).values()]
     rows.sort(key=_rules.rank)
     data = json.loads(json.dumps({'rows': rows, 'summary': _rules.summarize(rows), 'last_run': item('_run'), 'reader': item('_summary'),
-                                  'as_of': today.isoformat(), 'tat_version': tat['version']}, default=str))
+                                  'as_of': today.isoformat(), 'timezone': tat['timezone'], 'tat_version': tat['version']}, default=str))
     _submission_cache.update(at=_t.time(), data=data)
     return data
 
