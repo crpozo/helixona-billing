@@ -939,8 +939,8 @@ body[data-viewer] #usage-panel{display:none !important}
 .file-link{display:inline-flex;align-items:center;gap:6px;font:500 13px/1 'Inter',sans-serif;color:var(--text-primary);border:1px solid var(--bdr2);border-radius:8px;padding:6px 10px;margin:2px 6px 2px 0;background:var(--card)}
 .file-link:hover{border-color:var(--accent);color:var(--accent)}
 /* The Run panel and the log: a drawer on the right, opened from "Run & log". */
-.main > .task-panel{position:fixed;top:0;right:0;bottom:0;width:min(420px,94vw);z-index:1050;background:var(--bg);border-left:1px solid var(--bdr2);padding:18px 18px 30px;overflow-y:auto;transform:translateX(102%);transition:transform .22s ease;box-shadow:none;grid-column:auto !important;grid-row:auto !important}
-body.rail-open .main > .task-panel{transform:none;box-shadow:-18px 0 50px rgba(30,25,15,.16)}
+.main > .task-panel{position:fixed;top:0;right:0;bottom:0;width:min(420px,94vw);z-index:1050;background:var(--bg);border-left:1px solid var(--bdr2);padding:18px 18px 30px;overflow-y:auto;transform:translateX(102%);visibility:hidden;transition:transform .22s ease, visibility 0s linear .22s;box-shadow:none;grid-column:auto !important;grid-row:auto !important}
+body.rail-open .main > .task-panel{transform:none;visibility:visible;transition:transform .22s ease, visibility 0s;box-shadow:-18px 0 50px rgba(30,25,15,.16)}
 .bs-drawer{box-shadow:none}
 .bs-drawer.active{box-shadow:-20px 0 40px rgba(0,0,0,.3)}
 .kpi b,.hero-num,.page-head h1,.pa.primary{font-feature-settings:'lnum' 1,'tnum' 1}
@@ -2507,6 +2507,14 @@ window.scrollToEl = function(sel){
             document.body.classList.toggle('rail-open', on);
             const back = document.getElementById('rail-back'); if (back) back.hidden = !on;
         }
+        // The Run & log drawer opens from its button and from nothing else
+        // (2026-12-18: it was found open on a page opened straight at a tab,
+        // over the right half of the table). A page shown again — a reload,
+        // the browser's back, a tab brought back with its state — starts
+        // with it closed; and closed, it is not there at all (visibility),
+        // so no focus or scroll inside it can bring it on screen.
+        window.addEventListener('pageshow', () => toggleRail(false));
+        document.addEventListener('DOMContentLoaded', () => toggleRail(false));
         function togglePop(id, ev) {
             if (ev) ev.stopPropagation();
             document.querySelectorAll('.pop, .tb-menu').forEach(p => { if (p.id !== id) p.hidden = true; });
