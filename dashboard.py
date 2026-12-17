@@ -368,6 +368,18 @@ BOT_ROUTING = {
         'label': 'Submission monitor (B02)',
         'novnc_port': 6089 if SQS_URL_CLAIMLOGS else 6085,
     },
+    # Surveillance (B04, 2026-12): the open claims nobody has followed up,
+    # or not since longer than their status allows. It reads the same
+    # ledger, and its tasks go to the same reader as Submission's.
+    'surveillance': {
+        'queue_url': SQS_URL_CLAIMLOGS or SQS_URL_PRIORITY,
+        'service': 'helixona-agent-claimlogs' if SQS_URL_CLAIMLOGS else 'helixona-agent-priority',
+        'runs_as': 'claimlogs' if SQS_URL_CLAIMLOGS else 'priority',
+        'name': 'Surveillance',
+        'emoji': '🛰️',
+        'label': 'Open claim surveillance (B04)',
+        'novnc_port': 6089 if SQS_URL_CLAIMLOGS else 6085,
+    },
 }
 
 
@@ -646,7 +658,7 @@ tr.processing-row{background:rgba(59,130,246,.10) !important;animation:rowPulse 
 /* One main-column panel per tab — the claims table on Intake and Follow-up,
    the checks table on Remittance — pinned so an extra panel can never again
    push the rail out of its column. */
-.main > #checks-section, .main > #post-section, .main > #bank-section, .main > #folders-section, .main > #denials-section, .main > #priority-section, .main > #encounters-section, .main > #submission-section, .main > #reminders-section, .main > #claims-section-submissions{grid-column:1}
+.main > #checks-section, .main > #post-section, .main > #bank-section, .main > #folders-section, .main > #denials-section, .main > #priority-section, .main > #encounters-section, .main > #submission-section, .main > #surveillance-section, .main > #reminders-section, .main > #claims-section-submissions{grid-column:1}
 .ftree details{margin:2px 0 2px 14px;border-left:1px solid var(--bdr);padding-left:10px}
 .ftree > details{margin-left:0;border-left:none;padding-left:0}
 .ftree summary{cursor:pointer;padding:6px 4px;list-style:none;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -1035,6 +1047,7 @@ body.rail-open .main > .task-panel{transform:none;box-shadow:-18px 0 50px rgba(3
       <div class="subtab" data-bot="posting" onclick="setActiveBot('posting')">💵 Posting · EOB to eCW (B10)</div>
       <div class="subtab" data-bot="encounters" onclick="setActiveBot('encounters')">🗂️ Encounters · Encounter to claim (B00)</div>
       <div class="subtab" data-bot="claimlogs" onclick="setActiveBot('claimlogs')">📮 Submission · Submission monitor (B02)</div>
+      <div class="subtab" data-bot="surveillance" onclick="setActiveBot('surveillance')">🛰️ Surveillance · Open claim surveillance (B04)</div>
     </div>
 
     <div class="page-head" id="page-head">
@@ -1174,6 +1187,29 @@ body.rail-open .main > .task-panel{transform:none;box-shadow:-18px 0 50px rgba(3
           </table>
         </div>
         <div class="foot-note">Draft only · Nothing is sent <strong>automatically</strong> <span id="reminders-count" style="font-style:normal;margin-left:10px"></span></div>
+      </div>
+
+      <!-- SURVEILLANCE (B04) — open claims nobody followed up, or not in time -->
+      <div class="claims-section" id="surveillance-section" hidden>
+        <div class="section-title">
+          🛰️ Open claims that need someone
+          <span id="surveillance-meta" style="font-size:11px;color:var(--text-muted);margin-left:8px;font-weight:500"></span>
+          <a class="btn" id="surveillance-csv" href="/api/surveillance.csv" style="margin-left:auto">⬇ CSV</a>
+          <button class="btn btn-refresh" onclick="loadSurveillance(true)">↻ Refresh</button>
+        </div>
+        <div id="surveillance-run" style="font-size:12px;color:var(--text-muted);margin:8px 14px 0;line-height:1.7"></div>
+        <div class="chk-tiles" id="surveillance-tiles"></div>
+        <div class="tbl-tools" style="margin:0 6px 10px">
+          <input type="search" id="surveillance-search" placeholder="Search claim #, patient, payer, status or owner…" oninput="renderSurveillance()" aria-label="Search the claims">
+          <span class="tbl-count" id="surveillance-count" style="margin-left:4px"></span>
+        </div>
+        <div class="claims-table-wrap">
+          <table>
+            <thead><tr id="surveillance-head"></tr></thead>
+            <tbody id="surveillance-body"><tr><td colspan="13" class="empty-state">Nothing read yet. Use <strong>Run &amp; log → B04 · Read only these claims</strong> with a few claim numbers first. The bot opens each claim in eCW and reads its notes and its logs; nothing is changed.</td></tr></tbody>
+          </table>
+        </div>
+        <div class="foot-note">Read-only · An alert is an open claim with <strong>no follow-up note at all</strong>, or with no note and no status change for longer than its status allows · The person decides what to do</div>
       </div>
 
       <!-- SUBMISSION (B02) — days in status against the TAT -->
@@ -1404,6 +1440,9 @@ body.rail-open .main > .task-panel{transform:none;box-shadow:-18px 0 50px rgba(3
               <optgroup label="🧾 Remittance · EOB Bot" data-bot="eob">
                 <option value="check_reconcile" data-bot="eob">✅ Reconcile checks: copies · Blue Shield · eCW</option>
                 <option value="check_test_one" data-bot="eob">🧪 Test of 1: one Blue Shield check vs SharePoint vs eCW</option>
+              </optgroup>
+              <optgroup label="🛰️ Surveillance · B04" data-bot="surveillance">
+                <option value="claim_logs_sync" data-bot="surveillance">🛰️ Read claims: header, follow-up notes and Billing Logs (reads only)</option>
               </optgroup>
               <optgroup label="📮 Submission · B02" data-bot="claimlogs">
                 <option value="surveillance_probe" data-bot="claimlogs">🔎 B04 probe: claim header and Follow Up Logs on a few claims (reads only)</option>
@@ -1861,6 +1900,16 @@ window.scrollToEl = function(sel){
              desc: 'The same, skipping the Claims IPE All step: nothing is written in eCW.',
              payload: {since: '07/01/2025', limit_claims: 0, create_claims: false, redo: false}},
         ];
+        ACTIONS.surveillance = [
+            {icon: '🔎', title: 'B04 · Read only these claims', task: 'claim_logs_sync',
+             desc: 'Opens only the claims you name and reads, in the one opening, the header (Claim Date), the Follow Up Logs and the Billing Logs. About 16 seconds a claim. Reads only: the notes window is closed with Close, the claim with Cancel.',
+             payload: {since: '07/01/2025', named_only: true},
+             input: {key: 'claims', list: true, placeholder: 'Claim numbers: 9349, 2524, 4886, 2, 4'}},
+            {icon: '🌙', title: 'Batch: read new claims and look again at the alerts', task: 'claim_logs_sync',
+             desc: 'Reads the whole list, opens the claims that are new or changed, then looks again — only at the box of the last note — at the open claims that would alert, the oldest first, and at those about to pass their TAT. At most 300 claims in this run. Reads only.',
+             confirm: 'This reads the whole claims list and then opens up to 300 claims: about an hour and a half, during which this bot does nothing else. Nothing is changed in eCW. Continue?',
+             payload: {since: '07/01/2025', full: false, max_claims: 300}},
+        ];
         ACTIONS.claimlogs = [
             {icon: '🔎', title: 'B02 · Read only these claims', task: 'claim_logs_sync',
              desc: 'Opens only the claims you name and reads their Billing Logs (Claim Status and Claim Submission, every page). About 11 seconds a claim. Reads only: each claim is closed with Cancel. The result shows in the table.',
@@ -2030,6 +2079,7 @@ window.scrollToEl = function(sel){
             posting: '<path d="M12 3l9 4.5-9 4.5-9-4.5z"/><path d="M3 12l9 4.5 9-4.5M3 16.5L12 21l9-4.5"/>',
             encounters: '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/><path d="M10 12h5M10 16h5"/>',
             claimlogs: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+            surveillance: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/><path d="M11 8v3l2 1.5"/>',
         };
         // [title, subtitle, quiet action (index into ACTIONS), main action]. Only
         // actions that read are offered here; anything that writes or sends
@@ -2044,6 +2094,7 @@ window.scrollToEl = function(sel){
             posting: ['Payment posting', 'Blue Shield · From the EOB to the payment in eCW', 2, 0],
             encounters: ['Encounters to claims', 'eCW · Locked notes that have no claim yet', null, 0],
             claimlogs: ['Submission monitor', 'eCW · How long each claim has been in its status, against its TAT', null, null],
+            surveillance: ['Open claim surveillance', 'eCW · Open claims never followed up, or not in time', null, null],
         };
         const PAGE_LABELS = { 'Find new checks and draft': 'Find checks & draft', 'Dry run: 1 payment in eCW': 'Dry run on 1 payment',
             'Prioritize without creating claims': 'Prioritize open claims', 'Review denied claims in eCW': 'Review denied claims' };
@@ -2155,7 +2206,7 @@ window.scrollToEl = function(sel){
             if (firstVisible) { sel.value = firstVisible.value; updateTaskTemplate(); }
             renderActions(bot);
             const df = document.getElementById('date-filter');
-            if (df) df.hidden = (bot === 'eob' || bot === 'denials' || bot === 'priority' || bot === 'reminders' || bot === 'posting' || bot === 'encounters' || bot === 'claimlogs');
+            if (df) df.hidden = (bot === 'eob' || bot === 'denials' || bot === 'priority' || bot === 'reminders' || bot === 'posting' || bot === 'encounters' || bot === 'claimlogs' || bot === 'surveillance');
             const numLabel = document.getElementById('hero-num-label');
             if (numLabel) { numLabel.hidden = false; numLabel.textContent = bot === 'eob' ? ' need attention,' : ' claims to send'; }
             const heroOf = document.getElementById('hero-of');
@@ -2176,7 +2227,7 @@ window.scrollToEl = function(sel){
             const chkSec = document.getElementById('checks-section');
             if (chkSec) chkSec.hidden = (bot !== 'eob');
             const claimsSec = document.getElementById('claims-section-submissions');
-            if (claimsSec) claimsSec.hidden = (bot === 'eob' || bot === 'denials' || bot === 'priority' || bot === 'reminders' || bot === 'posting' || bot === 'encounters' || bot === 'claimlogs');
+            if (claimsSec) claimsSec.hidden = (bot === 'eob' || bot === 'denials' || bot === 'priority' || bot === 'reminders' || bot === 'posting' || bot === 'encounters' || bot === 'claimlogs' || bot === 'surveillance');
             if (bot === 'eob' && typeof loadChecks === 'function') loadChecks();
             // Denials: eCW's denied claims with the SOP's answer, one panel.
             const denSec = document.getElementById('denials-section');
@@ -2224,6 +2275,17 @@ window.scrollToEl = function(sel){
                 if (remLabel) remLabel.textContent = 'waiting for their deposit';
                 if (typeof loadPostQueue === 'function') loadPostQueue();
                 if (typeof loadBank === 'function') loadBank();
+            }
+            // Surveillance (B04): the open claims that need someone.
+            const survSec = document.getElementById('surveillance-section');
+            if (survSec) survSec.hidden = (bot !== 'surveillance');
+            if (bot === 'surveillance') {
+                if (numLabel) numLabel.textContent = ' open claims need someone,';
+                if (heroOf) heroOf.hidden = false;
+                if (denom) denom.textContent = 'open claims';
+                if (pctLabel) pctLabel.textContent = 'followed up in time';
+                if (remLabel) remLabel.textContent = 'not read yet';
+                if (typeof loadSurveillance === 'function') loadSurveillance();
             }
             // Submission (B02): days in status against the TAT.
             const subSec = document.getElementById('submission-section');
@@ -2439,7 +2501,7 @@ window.scrollToEl = function(sel){
             const isResub = c => /resub/i.test(c.submission_type || '');
             if (window.activeBot === 'resubmissions') return claims.filter(isResub);
             if (window.activeBot === 'submissions') return claims.filter(c => !isResub(c));
-            if (window.activeBot === 'eob' || window.activeBot === 'denials' || window.activeBot === 'priority' || window.activeBot === 'reminders' || window.activeBot === 'posting' || window.activeBot === 'encounters' || window.activeBot === 'claimlogs') return [];  // those tabs show their own tables
+            if (window.activeBot === 'eob' || window.activeBot === 'denials' || window.activeBot === 'priority' || window.activeBot === 'reminders' || window.activeBot === 'posting' || window.activeBot === 'encounters' || window.activeBot === 'claimlogs' || window.activeBot === 'surveillance') return [];  // those tabs show their own tables
             return claims;
         }
 
@@ -3164,6 +3226,119 @@ window.scrollToEl = function(sel){
             } catch (e) { console.warn('priority', e); }
         }
 
+        // ── Surveillance (B04) ──
+        const SURV_SHOW = 300;
+        const SURV_COLS = [['claim_id', 'Claim', 'num'], ['patient', 'Patient · payer'], ['status', 'Status · owner'], ['dos', 'DOS · claim date'], ['aging_dos', 'Age (DOS)', 'num'],
+            ['aging_claim', 'Age (claim)', 'num'], ['balance', 'Balance', 'num'], ['last_note_at', 'Last note'], ['last_status_change_at', 'Last status change'],
+            ['days_idle', 'Days idle', 'num'], ['tat_limit', 'TAT'], ['alert', 'Alert'], ['', 'Notes']];
+        window._survTile = 'alerts'; window._survSort = null;
+        function setSurvTile(f) { window._survTile = (window._survTile === f ? 'open' : f); renderSurveillance(); }
+        function sortSurveillance(key) { const cur = window._survSort || {}; window._survSort = { key, dir: cur.key === key ? -cur.dir : 1 }; renderSurveillance(); }
+        function renderSurveillance() {
+            const data = window._surveillance;
+            if (!data) return;
+            const nf = n => Number(n || 0).toLocaleString('en-US');
+            const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[ch]));
+            const money = v => (v === '' || v == null) ? '' : '$' + Number(String(v).replace(/[^0-9.-]/g, '') || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+            const sm = data.summary || {}, rows = data.rows || [], run = data.last_run || {};
+            const meta = document.getElementById('surveillance-meta');
+            if (meta) meta.textContent = rows.length ? `${nf(sm.read)} of ${nf(sm.open)} open claims read · as of ${data.as_of || ''} (${data.timezone || ''}) · oldest first by ${data.sort_by === 'claim_date' ? 'claim date' : 'service date'}` : '';
+            if (window.activeBot === 'surveillance') {
+                const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+                const judged = (sm.alerts || 0) + (sm.within || 0);
+                set('hero-submitted', nf(sm.alerts)); set('hero-total', nf(sm.open));
+                set('hero-pct', judged ? Math.round((sm.within || 0) / judged * 100) + '%' : '—'); set('hero-remaining', nf(sm.not_read));
+                const fill = document.getElementById('hero-progress-fill');
+                if (fill) fill.style.width = (judged ? Math.round((sm.within || 0) / judged * 100) : 0) + '%';
+            }
+            const runEl = document.getElementById('surveillance-run');
+            if (runEl) {
+                const steps = run.steps || {}, order = run.order || [];
+                runEl.innerHTML = order.length ? `<strong>Last run</strong> ${esc(run.started_at || '')} · ` + order.map(k => `<strong>${esc(k)}:</strong> ${esc(steps[k])}`).join(' · ') : '';
+            }
+            const tileOf = {open: r => r.open, alerts: r => !!r.alert, never: r => r.alert === 'NEVER_FOLLOWED_UP', overdue: r => r.alert === 'OVERDUE', soon: r => r.due_soon,
+                within: r => r.open && r.read && !r.alert && r.tat_limit != null, no_tat: r => r.open && (r.flags || []).includes('NO_TAT'),
+                unread: r => r.open && !r.read, closed: r => !r.open};
+            const f = window._survTile;
+            const tiles = document.getElementById('surveillance-tiles');
+            if (tiles) {
+                const tile = (label, n, key, color, meaning) => `<div class="chk-tile${f === key ? ' on' : ''}" data-surv="${esc(key)}" style="border-color:${f === key ? color : 'var(--bdr)'}"><div class="chk-tile-n" style="color:${color}">${nf(n)}</div><div class="chk-tile-l">${esc(label)}</div>${meaning ? `<div class="chk-tile-m">${esc(meaning)}</div>` : ''}</div>`;
+                const cats = Object.entries(sm.by_category || {}).sort((a, b) => b[1].alerts - a[1].alerts);
+                tiles.innerHTML = rows.length ? [
+                    tile('need someone', sm.alerts, 'alerts', 'var(--bad)', 'oldest first'),
+                    tile('never followed up', sm.never_followed, 'never', 'var(--bad)', 'no note at all'),
+                    tile('overdue', sm.overdue, 'overdue', 'var(--warning)', 'no work for longer than the TAT'),
+                    tile('due within ' + (data.due_soon_days || 2) + ' days', sm.due_soon, 'soon', 'var(--info, var(--accent))', ''),
+                    tile('in time', sm.within, 'within', 'var(--ok, var(--accent))', ''),
+                    tile('open claims', sm.open, 'open', 'var(--text-secondary)', nf(sm.read) + ' read'),
+                    tile('no TAT', sm.no_tat, 'no_tat', 'var(--text-muted)', 'never alerts as overdue'),
+                    tile('not read yet', sm.not_read, 'unread', 'var(--text-muted)', ''),
+                    ...cats.map(([name, v]) => tile(name, v.alerts, 'cat:' + name, 'var(--text-secondary)', 'alerts of ' + nf(v.open) + ' open')),
+                ].join('') : '';
+                tiles.querySelectorAll('.chk-tile').forEach(el => el.addEventListener('click', () => setSurvTile(el.dataset.surv)));
+            }
+            // The CSV follows the category that is chosen.
+            const csv = document.getElementById('surveillance-csv');
+            if (csv) { const cat = f.startsWith('cat:') ? f.slice(4) : ''; csv.href = '/api/surveillance.csv' + (cat ? '?category=' + encodeURIComponent(cat) : ''); csv.textContent = cat ? '⬇ CSV · ' + cat : '⬇ CSV'; }
+            const sort = window._survSort;
+            const head = document.getElementById('surveillance-head');
+            if (head) head.innerHTML = SURV_COLS.map(([k, label, cls]) => k
+                ? `<th class="sortable${cls ? ' ' + cls : ''}" onclick="sortSurveillance('${k}')" title="Sort by this column">${label}<span class="arr">${sort && sort.key === k ? (sort.dir > 0 ? '▲' : '▼') : ''}</span></th>`
+                : `<th>${label}</th>`).join('');
+            const box = document.getElementById('surveillance-search');
+            const q = (box ? box.value : '').trim().toLowerCase();
+            let shown = rows.filter(f.startsWith('cat:') ? (r => r.open && !!r.alert && r.category === f.slice(4)) : (tileOf[f] || tileOf.open));
+            if (q) shown = shown.filter(r => [r.claim_id, r.patient, r.payer, r.status, r.category, r.owner, r.last_note_by].join(' ').toLowerCase().includes(q));
+            if (sort) {
+                const numeric = ['claim_id', 'balance', 'aging_dos', 'aging_claim', 'days_idle', 'tat_limit'].includes(sort.key);
+                const val = r => { const v = r[sort.key]; return numeric ? (v === '' || v == null ? null : Number(String(v).replace(/[^0-9.-]/g, ''))) : String(v || '').toLowerCase(); };
+                shown = shown.slice().sort((a, b) => { const x = val(a), y = val(b);
+                    if (x == null || x === '') return (y == null || y === '') ? 0 : 1;
+                    if (y == null || y === '') return -1;
+                    return (x < y ? -1 : x > y ? 1 : 0) * sort.dir; });
+            }
+            const count = document.getElementById('surveillance-count');
+            if (count) count.textContent = rows.length ? (shown.length > SURV_SHOW ? `showing the first ${nf(SURV_SHOW)} of ${nf(shown.length)} — the CSV has them all` : `${nf(shown.length)} claim(s)`) : '';
+            const body = document.getElementById('surveillance-body');
+            if (!body) return;
+            if (!shown.length) {
+                body.innerHTML = `<tr><td colspan="13" class="empty-state">${rows.length ? 'No claim under this tile.' : 'Nothing read yet. Use <strong>Run &amp; log → B04 · Read only these claims</strong> with a few claim numbers first.'}</td></tr>`;
+                return;
+            }
+            const sub = t => `<div style="font-size:11px;color:var(--text-muted)">${t}</div>`;
+            const alertPill = r => r.alert === 'NEVER_FOLLOWED_UP' ? '<span class="verdict-pill" style="color:var(--bad);font-weight:700">never followed up</span>'
+                : r.alert === 'OVERDUE' ? `<span class="verdict-pill" style="color:var(--warning);font-weight:700">overdue · ${nf(r.days_over)}${r.tat_type === 'business' ? ' bd' : ' d'} over</span>`
+                : r.due_soon ? `<span class="verdict-pill" style="color:var(--info, var(--accent))">due in ${nf(r.due_in)}${r.tat_type === 'business' ? ' bd' : ' d'}</span>` : '';
+            const note = r => (r.flags || []).filter(c => c !== 'NOT_READ').map(c => `<span class="verdict-pill" style="color:var(--text-muted)">${esc(c.toLowerCase().replace(/_/g, ' '))}</span>`).join(' ')
+                + (!r.read && r.open ? '<span style="font-size:11px;color:var(--text-muted)">notes not read yet</span>' : '')
+                + (r.read && r.stale_days > 0 ? ` <span style="font-size:11px;color:var(--text-muted)" title="When its last note was last looked at in eCW">looked at ${nf(r.stale_days)} day(s) ago</span>` : '');
+            body.innerHTML = shown.slice(0, SURV_SHOW).map(r => `
+                <tr>
+                  <td class="num"><strong>${esc(r.claim_id)}</strong></td>
+                  <td>${esc(r.patient || '—')}${sub(esc(r.payer || ''))}</td>
+                  <td>${esc(r.status || '—')}${sub(esc([r.category, r.owner].filter(Boolean).join(' · ')))}</td>
+                  <td>${esc(r.dos || '—')}${sub(r.claim_date ? 'claim ' + esc(r.claim_date) : '')}</td>
+                  <td class="num">${r.aging_dos == null ? '—' : nf(r.aging_dos)}</td>
+                  <td class="num">${r.aging_claim == null ? '—' : nf(r.aging_claim)}</td>
+                  <td class="num">${money(r.balance)}</td>
+                  <td>${r.last_note_at ? esc(r.last_note_at) : (r.read ? '<span style="color:var(--bad)">none</span>' : '—')}${sub(esc(r.last_note_by || '') + (r.notes > 1 ? ' · ' + nf(r.notes) + ' notes' : ''))}</td>
+                  <td>${esc(r.last_status_change_at || '—')}</td>
+                  <td class="num">${r.days_idle == null ? '—' : '<strong>' + nf(r.days_idle) + '</strong>'}${sub(r.last_work_is ? 'since the last ' + esc(r.last_work_is) : '')}</td>
+                  <td>${r.tat_limit == null ? `<span style="color:var(--text-muted)">${esc(r.tat_text)}</span>` : esc(r.tat_text)}</td>
+                  <td>${alertPill(r)}${r.times_alerted > 1 ? sub('alerted ' + nf(r.times_alerted) + ' times since ' + esc(r.first_alert_at)) : ''}</td>
+                  <td>${note(r)}</td>
+                </tr>`).join('');
+        }
+        async function loadSurveillance(fresh) {
+            try {
+                const res = await fetch('/api/surveillance' + (fresh ? '?fresh=1' : ''));
+                const data = await res.json();
+                if (data.error) { console.warn('surveillance', data.error); return; }
+                window._surveillance = data;
+                renderSurveillance();
+            } catch (e) { console.warn('surveillance', e); }
+        }
+
         // ── Submission (B02) ──
         // Thousands of claims: the search, the tiles and the order work on
         // all of them, and the table draws the first SUB_SHOW of the result.
@@ -3558,7 +3733,7 @@ window.scrollToEl = function(sel){
         }
 
         async function loadCounts() {
-            if (window.activeBot === 'eob' || window.activeBot === 'denials' || window.activeBot === 'priority' || window.activeBot === 'reminders' || window.activeBot === 'posting' || window.activeBot === 'encounters' || window.activeBot === 'claimlogs') return;   // those tabs write their own headline
+            if (window.activeBot === 'eob' || window.activeBot === 'denials' || window.activeBot === 'priority' || window.activeBot === 'reminders' || window.activeBot === 'posting' || window.activeBot === 'encounters' || window.activeBot === 'claimlogs' || window.activeBot === 'surveillance') return;   // those tabs write their own headline
             // With a date filter on, the headline is computed from the cached
             // claims with the SAME state definition the server uses
             // (PIPELINE_STAGES.submitted) — one definition, two callers.
@@ -3674,7 +3849,7 @@ window.scrollToEl = function(sel){
         }
 
         function renderStats(claims) {
-            if (window.activeBot === 'eob' || window.activeBot === 'denials' || window.activeBot === 'priority' || window.activeBot === 'reminders' || window.activeBot === 'posting' || window.activeBot === 'encounters' || window.activeBot === 'claimlogs') return;   // those tabs write their own headline
+            if (window.activeBot === 'eob' || window.activeBot === 'denials' || window.activeBot === 'priority' || window.activeBot === 'reminders' || window.activeBot === 'posting' || window.activeBot === 'encounters' || window.activeBot === 'claimlogs' || window.activeBot === 'surveillance') return;   // those tabs write their own headline
             const live = claims.filter(c => !isSent(c));
             window._archivedCount = live.filter(isArchived).length;
             const pending = live.filter(c => !isArchived(c));
@@ -4226,6 +4401,7 @@ window.scrollToEl = function(sel){
         setInterval(() => { if (window.activeBot === 'priority') loadPriority(); }, 15000);
         setInterval(() => { if (window.activeBot === 'encounters') loadEncounters(); }, 15000);
         setInterval(() => { if (window.activeBot === 'claimlogs') loadSubmission(); }, 60000);
+        setInterval(() => { if (window.activeBot === 'surveillance') loadSurveillance(); }, 60000);
         setInterval(() => { if (window.activeBot === 'reminders') loadReminders(); }, 15000);
         setInterval(() => { if (window.activeBot === 'eob') loadFolders(); }, 60000);
         setInterval(() => { if (window.activeBot === 'posting') loadBank(); }, 60000);
@@ -4426,6 +4602,7 @@ window.scrollToEl = function(sel){
                     showRunToast(bot, s);
                     // What the run read is on the page without a reload.
                     if (bot === 'claimlogs' && typeof loadSubmission === 'function') loadSubmission(true);
+                    if (bot === 'surveillance' && typeof loadSurveillance === 'function') loadSurveillance(true);
                 }
             }
             runPrev = runNow;
@@ -4702,7 +4879,7 @@ def api_run_status():
         # A tab whose tasks run on another bot shows that bot's run — when
         # the run is one of its own tasks.
         host = routing.get('runs_as', bot)
-        if host != bot and (bots.get(host) or {}).get('task') in ('claim_logs_sync',):
+        if host != bot and (bots.get(host) or {}).get('task') in ('claim_logs_sync', 'surveillance_probe', 'submission_probe'):
             bots[bot] = bots[host]
     return jsonify({'bots': bots})
 
@@ -5047,6 +5224,64 @@ def _submission_data(fresh=False):
                                   'as_of': today.isoformat(), 'timezone': tat['timezone'], 'tat_version': tat['version']}, default=str))
     _submission_cache.update(at=_t.time(), data=data)
     return data
+
+
+_surveillance_cache = {'at': 0.0, 'data': None}
+SURVEILLANCE_COLS = ['claim_id', 'patient', 'payer', 'status', 'category', 'owner', 'dos', 'claim_date', 'aging_dos', 'aging_claim', 'balance',
+                     'last_note_at', 'last_note_by', 'notes', 'last_status_change_at', 'last_work_at', 'days_idle', 'days_counted', 'tat_text',
+                     'tat_type', 'alert', 'days_over', 'due_in', 'times_alerted', 'first_alert_at', 'stale_days', 'flags']
+
+
+def _surveillance_data(fresh=False):
+    """The Surveillance tab (B04): every claim of helixona-claim-ledger, the
+    open ones that need someone first. Nothing here opens eCW."""
+    import time as _t
+    from src.claimlogs.run import LEDGER_TABLE, load_snapshots
+    from src.submission import status_rules as _base
+    from src.surveillance import rules as _watch
+    if not fresh and _surveillance_cache['data'] is not None and _t.time() - _surveillance_cache['at'] < 60:
+        return _surveillance_cache['data']
+    table = dynamodb.Table(LEDGER_TABLE)
+    cfg = _watch.load()
+    known = _base.known_statuses(cfg)
+    today = _base.today_at(cfg)
+    rows = [_watch.assess(c, today, cfg, known) for c in load_snapshots(table).values()]
+    rows.sort(key=lambda r: _watch.rank(r, cfg['sort_by']))
+    run = {k: v for k, v in (table.get_item(Key={'item_id': '_run'}).get('Item') or {}).items() if k != 'item_id'}
+    data = json.loads(json.dumps({'rows': rows, 'summary': _watch.summarize(rows), 'last_run': run, 'as_of': today.isoformat(),
+                                  'timezone': cfg['timezone'], 'sort_by': cfg['sort_by'], 'due_soon_days': cfg['due_soon_days']}, default=str))
+    _surveillance_cache.update(at=_t.time(), data=data)
+    return data
+
+
+@app.route('/api/surveillance')
+def api_surveillance():
+    try:
+        return jsonify(_surveillance_data(fresh=bool(request.args.get('fresh'))))
+    except Exception as e:
+        return jsonify({'error': str(e), 'rows': [], 'summary': {}})
+
+
+@app.route('/api/surveillance.csv')
+def api_surveillance_csv():
+    """The open claims, alerts first. ?category=Payer for one owner's;
+    ?all=1 to have the closed ones too."""
+    import csv
+    import io
+    from flask import Response
+    try:
+        want = (request.args.get('category') or '').strip().lower()
+        rows = [r for r in _surveillance_data()['rows'] if (r.get('open') or request.args.get('all'))
+                and (not want or str(r.get('category') or '').lower() == want)]
+        buf = io.StringIO()
+        w = csv.DictWriter(buf, fieldnames=SURVEILLANCE_COLS, extrasaction='ignore')
+        w.writeheader()
+        for r in rows:
+            w.writerow({k: (' '.join(r.get(k) or []) if k == 'flags' else ('' if r.get(k) is None else r.get(k))) for k in SURVEILLANCE_COLS})
+        name = 'surveillance' + ('_' + re.sub(r'[^a-z0-9]+', '_', want).strip('_') if want else '') + '.csv'
+        return Response(buf.getvalue(), mimetype='text/csv', headers={'Content-Disposition': f'attachment; filename="{name}"'})
+    except Exception as e:
+        return jsonify({'error': str(e)})
 
 
 @app.route('/api/submission')

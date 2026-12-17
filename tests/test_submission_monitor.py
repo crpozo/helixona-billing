@@ -688,7 +688,11 @@ def _run(body, listed, table=None, fail=(), bounce=False, partial=()):
         if cid in partial:
             raise reader.NotRead('Claim Status: 0 row(s) read of an unknown number')
         return row, {'Claim Status': {'found': True, 'rows': rows_of(CLAIM_65), 'total': 15, 'complete': True},
-                     'Claim Submission': {'found': False, 'rows': [], 'total': None, 'complete': False}}
+                     'Claim Submission': {'found': False, 'rows': [], 'total': None, 'complete': False},
+                     # A note of today: nothing for the B04's second look to come back for.
+                     'header': {'claim_date': '2025-08-05', 'service_date': '2025-08-04', 'status': row.get('status') or ''},
+                     'box': {'found': True, 'by': 'someone', 'at': NOTE_NOW, 'note_chars': 9},
+                     'Follow Up Logs': {'ok': True, 'rows': [{'at': NOTE_NOW, 'by': 'someone', 'action': '', 'note_chars': 9}]}}
 
     with mock.patch.object(reader, 'ensure_table', return_value=table), mock.patch.object(reader.time, 'sleep'), \
             mock.patch.object(reader, 'read_list', return_value=(listed, len(listed), True)), \
@@ -697,6 +701,10 @@ def _run(body, listed, table=None, fail=(), bounce=False, partial=()):
         res = reader.run_claim_logs_sync(mock.Mock(), body, login=lambda *a: not bounce or True, get_page=lambda: page,
                                          open_claim=None, close_claim=lambda p: True)
     return res, table, opened
+
+
+# A stamp no run of these tests will find old.
+NOTE_NOW = '2099-01-01 09:00:00'
 
 
 def _listed(n, status='Insurance Accepted'):
@@ -803,8 +811,8 @@ class TheRun(unittest.TestCase):
         self.assertEqual(res['left'], 2)
 
     def test_what_is_to_be_opened(self):
-        known = {'1': {'logs_read_at': '2026-12-10', 'list_status_at_read': 'Pending'}, '2': {'logs_read_at': '2026-12-10', 'list_status_at_read': 'Pending'},
-                 '3': {}}
+        known = {'1': {'logs_read_at': '2026-12-10', 'list_status_at_read': 'Pending', 'follow_up_read_at': '2026-12-10'},
+                 '2': {'logs_read_at': '2026-12-10', 'list_status_at_read': 'Pending', 'follow_up_read_at': '2026-12-10'}, '3': {}}
         listed = [{'claim_id': '1', 'status': 'Pending'}, {'claim_id': '2', 'status': 'Submitted'}, {'claim_id': '3', 'status': 'Pending'}, {'claim_id': '4', 'status': 'Pending'}]
         self.assertEqual(reader.targets(listed, known), [('2', 'changed'), ('3', 'new'), ('4', 'new')])
         known['1']['read_error'] = 'x'
@@ -812,6 +820,9 @@ class TheRun(unittest.TestCase):
         known['1'] = {'logs_read_at': '2026-12-10', 'list_status_at_read': 'Pending', 'status_complete': False}
         self.assertIn(('1', 'new'), reader.targets(listed, known), 'stored before this rule, with a log not read whole')
         known['1'] = {'logs_read_at': '2026-12-10', 'list_status_at_read': 'Pending'}
+        self.assertIn(('1', 'notes'), reader.targets(listed, known), 'read before its notes were: opened once more, for the B04')
+        self.assertNotIn(('1', 'notes'), reader.targets(listed, known, closed={rules.norm('Pending')}), 'not when its status is a closed one')
+        known['1']['follow_up_read_at'] = '2026-12-10'
         self.assertEqual(reader.targets(listed, known, full_since='2026-12-15'), [('2', 'changed'), ('3', 'new'), ('4', 'new'), ('1', 'full')])
 
 
