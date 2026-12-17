@@ -61,9 +61,47 @@ RESULTS_JS = r"""(() => {
         if (!best || rows.length > best.rows.length) best = {hdrs, rows};
     }
     const body = (document.body && document.body.innerText) || '';
+    const form = Array.from(document.querySelectorAll('mat-error, .mat-error, [role="alert"], .error-message')).map(txt).filter(t => t && t.length < 120).slice(0, 6);
+    const search = Array.from(document.querySelectorAll('button')).find(b => txt(b) === 'Search');
+    if (best) { best.errors = form; best.search_disabled = !!search && (search.disabled || search.getAttribute('aria-disabled') === 'true'); }
     const showing = (body.match(/showing\s+[\d,]+\s*[–-]\s*[\d,]+\s+of\s+[\d,]+\s+claims?/i) || [''])[0];
     const buttons = Array.from(document.querySelectorAll('button, a')).map(txt).filter(t => /export|print|show more|next|previous/i.test(t) && t.length < 40);
-    return {hdrs: best ? best.hdrs : [], rows: best ? best.rows : [], showing, buttons: Array.from(new Set(buttons)).slice(0, 10)};
+    return {hdrs: best ? best.hdrs : [], rows: best ? best.rows : [], showing, buttons: Array.from(new Set(buttons)).slice(0, 10),
+            errors: best ? best.errors : form, search_disabled: best ? best.search_disabled : (!!search && search.disabled)};
+})"""
+
+VALUES_JS = r"""((wanted) => {
+    // Did what was typed arrive in its box? Yes or no for each — the values
+    // themselves stay on the page.
+    const inputs = Array.from(document.querySelectorAll('input'));
+    const out = {};
+    for (const [name, i, value] of wanted) out[name] = !!inputs[i] && (inputs[i].value || '').trim().toLowerCase() === String(value).trim().toLowerCase();
+    return out;
+})"""
+
+ROW_CLICKS_JS = r"""((number) => {
+    // What can be clicked in the row of this claim: tag, role, where it
+    // leads (the path only), and whether its text is the claim's number.
+    const txt = el => (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+    const row = Array.from(document.querySelectorAll('tbody tr, tr[mat-row], mat-row, [role="row"]')).find(r => txt(r).includes(number));
+    if (!row) return {row: false, items: []};
+    const items = Array.from(row.querySelectorAll('a, button, [role="link"], [role="button"], [tabindex], [routerlink], [ng-reflect-router-link]')).map(e => {
+        const t = txt(e);
+        let href = '';
+        try { href = e.href ? new URL(e.href).pathname : (e.getAttribute('routerlink') || e.getAttribute('ng-reflect-router-link') || ''); } catch (x) {}
+        return {tag: e.tagName.toLowerCase(), role: e.getAttribute('role') || '', is_number: t.replace(/\(.*?\)/g, '').trim() === number, says: t.includes(number) ? 'the claim number' : t.slice(0, 20), href: href.slice(0, 60),
+                target: e.getAttribute('target') || ''};
+    });
+    row.setAttribute('data-hx-row', '1');
+    const cellPointer = Array.from(row.querySelectorAll('td, mat-cell')).some(c => getComputedStyle(c).cursor === 'pointer');
+    return {row: true, items, row_is_clickable: getComputedStyle(row).cursor === 'pointer' || cellPointer};
+})"""
+
+ON_DETAIL_JS = r"""(() => {
+    // A claim's detail is on the screen: by what the page says, not by its
+    // address alone.
+    const body = (document.body && document.body.innerText) || '';
+    return /allowed amount/i.test(body) && /claim received/i.test(body) && /procedure code/i.test(body);
 })"""
 
 DETAIL_JS = r"""((labels) => {
@@ -124,44 +162,90 @@ def _field(fields, pattern, nth=0):
 
 
 def search(page, dos, member='', last='', first=''):
-    """Fill the form — dates of service (start = end = the visit's date) and
-    either the "Member ID/Subscriber ID/Patient number" box or the two name
-    boxes — and Search. Returns what was filled ('member', 'name', …) or ''
-    when a box it needs is not on the form. What is typed is not logged."""
+    """Fill the form — dates of service (start = end = the visit's date) and,
+    if given, the "Member ID/Subscriber ID/Patient number" box or the two
+    name boxes — and Search. Returns {'filled' (names of the boxes),
+    'arrived' (did each value reach its box), 'ran', 'why'}. What is typed
+    is not logged."""
+    out = {'filled': [], 'arrived': {}, 'ran': False, 'why': '', 'dates': f'{dos} → {dos}' if dos else ''}
     if not open_search(page):
-        return ''
+        out['why'] = 'the search form did not open'
+        return out
+    time.sleep(1.0)
+    # The list the page opens with: its count line and its first rows.
+    sig = lambda g: ((g.get('showing') or ''), len(g.get('rows') or []), tuple(' '.join(r[:4]) for r in (g.get('rows') or [])[:3]))
+    before = sig(page.evaluate(RESULTS_JS) or {})
     fields = form_fields(page)
     handles = page.query_selector_all('input')
     start = _field(fields, r'start') or _field(fields, r'date', 0)
     end = _field(fields, r'end') or _field(fields, r'date', 1)
-    filled = []
+    typed = []
+
+    def put(name, box, value):
+        _type_into(page, handles[box['i']], value)
+        typed.append([name, box['i'], value])
+        out['filled'].append(name)
+
     if member:
         box = _field(fields, r'member id|subscriber|patient number')
         if not box:
-            return ''
-        _type_into(page, handles[box['i']], member)
-        filled.append('member')
+            out['why'] = 'no Member ID / Patient number box on the form'
+            return out
+        put('Member ID/Subscriber ID/Patient number', box, member)
     if last:
         lb, fb = _field(fields, r'last name'), _field(fields, r'first name')
         if not lb or not fb:
-            return ''
-        _type_into(page, handles[lb['i']], last)
-        _type_into(page, handles[fb['i']], first)
-        filled.append('name')
+            out['why'] = 'no name boxes on the form'
+            return out
+        put('Last name', lb, last)
+        put('First name', fb, first)
     if dos and start and end:
-        _type_into(page, handles[start['i']], dos)
-        _type_into(page, handles[end['i']], dos)
-        filled.append('dates of service')
+        put('Start date', start, dos)
+        put('End date', end, dos)
+    elif dos:
+        out['why'] = 'no date boxes on the form'
+        return out
     try:
-        page.click('button:has-text("Search")', timeout=5000)
+        out['arrived'] = page.evaluate(VALUES_JS, typed) or {}
+    except Exception:
+        out['arrived'] = {}
+    state = page.evaluate(RESULTS_JS) or {}
+    out['form_errors'] = state.get('errors') or []
+    out['search_disabled'] = bool(state.get('search_disabled'))
+    try:
+        page.locator('button', has_text=re.compile(r'^\s*Search\s*$')).first.click(timeout=5000)
     except Exception:
         try:
             page.click('button[type="submit"]', timeout=5000)
         except Exception:
-            return ''
-    _wait_results(page, timeout=60)
+            out['why'] = 'the Search button did not take the click'
+            return out
+    # The page opens with a list of everything ("Showing 1–50 of 7,099").
+    # The search has run when what is listed is no longer that — the count
+    # line or the first rows changed — or the portal says it found nothing.
+    # Until then what is on the screen is not an answer.
+    deadline = time.time() + 60
+    while time.time() < deadline:
+        time.sleep(0.7)
+        now = page.evaluate(RESULTS_JS) or {}
+        if _no_results(page) or sig(now) != before:
+            out['ran'] = True
+            break
+    if not out['ran']:
+        out['why'] = 'the list did not change after Search — the portal did not run it' + (' (the button is disabled)' if out['search_disabled'] else '') \
+                     + (f" · the form says: {out['form_errors']}" if out['form_errors'] else '')
     time.sleep(0.8)
-    return ' + '.join(filled)
+    return out
+
+
+def same_person(member_cell, last, first):
+    """Is this row's member the claim's patient — by the words of the name,
+    whatever their order, case or punctuation. Used to tell rows apart in
+    memory; neither name is kept or logged."""
+    words = lambda t: {w for w in re.sub(r'[^A-Za-z ]', ' ', str(t or '')).upper().split() if len(w) > 1}
+    cell = words(member_cell)
+    want_last, want_first = words(last), words(first)
+    return bool(cell) and bool(want_last) and want_last <= cell and (not want_first or bool(want_first & cell))
 
 
 def _col(hdrs, pattern):
@@ -171,16 +255,19 @@ def _col(hdrs, pattern):
     return -1
 
 
-def read_results(page):
+def read_results(page, patient=None):
     """The list the search answered with → {'rows', 'showing', 'columns',
     'buttons', 'none'}. Of each row: status, when it was last modified, the
     claim number, its marks, the dates of service, the three amounts and
-    the check number. The member's name and ID are not taken."""
+    the check number. The member's name and ID are not taken — with
+    `patient` (last, first) each row only says whether it is that person's
+    ('mine'), and the name goes no further."""
     got = page.evaluate(RESULTS_JS) or {}
     hdrs = got.get('hdrs') or []
     ix = {'status': _col(hdrs, r'claim status'), 'number': _col(hdrs, r'claim number'), 'type': _col(hdrs, r'claim type'),
           'dos': _col(hdrs, r'dates? of service'), 'billed': _col(hdrs, r'billed'), 'paid': _col(hdrs, r'amount paid|\bpaid\b'),
           'resp': _col(hdrs, r'patient responsibility'), 'check': _col(hdrs, r'check')}
+    who = _col(hdrs, r'member name')
     # A table whose header row has one cell more or fewer than its rows
     # (a leading icon cell) is read from the right-hand side.
     rows = []
@@ -196,23 +283,83 @@ def read_results(page):
                      'modified': rules.mdy(cell('status')), 'marks': rules.marks_of(cell('number'), cell('status')),
                      'type': cell('type'), 'dos': rules.mdy(cell('dos')), 'billed': rules.cents(cell('billed')),
                      'paid': rules.cents(cell('paid')), 'resp': rules.cents(cell('resp')),
-                     'check': re.sub(r'\D', '', cell('check'))})
+                     'check': re.sub(r'\D', '', cell('check')),
+                     'mine': same_person(cells[who + shift] if who >= 0 and 0 <= who + shift < len(cells) else '', *patient) if patient else None})
     return {'rows': rows, 'showing': got.get('showing') or '', 'columns': hdrs, 'buttons': got.get('buttons') or [],
-            'none': not rows and _no_results(page), 'mapped': {k: v for k, v in ix.items()}}
+            'none': not rows and _no_results(page), 'mapped': {k: v for k, v in ix.items()}, 'total': total_of(got.get('showing'))}
+
+
+def total_of(showing):
+    m = re.search(r'of\s+([\d,]+)\s+claims?', str(showing or ''), re.I)
+    return int(m.group(1).replace(',', '')) if m else None
+
+
+def for_this_visit(got, dos):
+    """Did the search answer for this visit? Rows of the visit's date are
+    the answer. A list with none of them is the portal's list of everything
+    — the filter did not take — and is no answer at all."""
+    rows = [r for r in got.get('rows') or [] if r.get('dos') == dos]
+    return rows
+
+
+def row_clicks(page, number):
+    try:
+        return page.evaluate(ROW_CLICKS_JS, number) or {}
+    except Exception:
+        return {}
+
+
+def on_detail(page):
+    try:
+        return bool(page.evaluate(ON_DETAIL_JS))
+    except Exception:
+        return False
 
 
 def open_detail(page, number, wait_s=40):
-    """Follow the claim's own link in the results. True on its detail page."""
-    try:
-        link = page.locator(f'a:has-text("{number}"), button:has-text("{number}")').first
-        link.scroll_into_view_if_needed(timeout=5000)
-        link.click(timeout=8000)
-    except Exception as e:
-        logger.warning(f"  ⚠️ the claim's link did not take the click: {str(e)[:100]}")
-        return False
-    ok = _wait_for(page, lambda: 'claimdetails' in (page.url or '').lower(), timeout=wait_s, poll=0.5)
-    time.sleep(1.5)
-    return bool(ok)
+    """Open the claim's detail from its row → (the page it is on, how it was
+    opened) or (None, why not). The claim number is the way in; it may be a
+    link, a button or a cell that takes the click, and may open a new tab.
+    "View EOB" in the same row is never the thing clicked."""
+    offered = row_clicks(page, number)
+    if not offered.get('row'):
+        return None, 'the row of the claim is not on the screen'
+    row = page.locator('[data-hx-row="1"]').first
+    tries = []
+    exact = re.compile(r'^\s*' + re.escape(number) + r'(\s*\(.*\))*\s*$')
+    for how, target in (('the claim number (a link or a button)', row.locator('a, button, [role="link"], [role="button"]').filter(has_text=exact)),
+                        ('the text of the claim number', row.get_by_text(number, exact=False)),
+                        ('the cell of the claim number', row.locator('td, mat-cell, [role="cell"], [role="gridcell"]').filter(has_text=number))):
+        try:
+            if target.count() == 0:
+                continue
+            el = target.first
+            el.scroll_into_view_if_needed(timeout=4000)
+            opened = None
+            try:
+                with page.context.expect_page(timeout=3500) as fresh:
+                    el.click(timeout=6000)
+                opened = fresh.value
+            except Exception:
+                opened = None                     # no new tab: the same page, or nothing
+            where = opened or page
+            if opened:
+                try:
+                    opened.wait_for_load_state('domcontentloaded', timeout=20000)
+                except Exception:
+                    pass
+            if _wait_for(where, lambda: on_detail(where), timeout=wait_s if not tries else 12, poll=0.5):
+                time.sleep(1.0)
+                return where, how + (' · in a new tab' if opened else '')
+            tries.append(how)
+            if opened:
+                try:
+                    opened.close()
+                except Exception:
+                    pass
+        except Exception as e:
+            tries.append(f'{how}: {str(e)[:60]}')
+    return None, f"clicked {tries or 'nothing'} and no detail came"
 
 
 LINE_COLS = (('line', r'^line'), ('dos', r'dates? of service'), ('pos', r'place of service'), ('units', r'units'), ('code', r'procedure'),

@@ -10112,7 +10112,7 @@ def process_message(message: dict, aws_client: AWSClient):
                     )
 
                     if mfa_code:
-                        logger.info(f"✅ MFA code: {mfa_code}")
+                        logger.info("✅ MFA code in hand")           # the code itself is not for the journal
                         code_field = page.query_selector(
                             'input[name="pf.challengeResponse"], '
                             'input[type="text"]:not([name="pf.username"])'

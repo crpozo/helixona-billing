@@ -968,9 +968,12 @@ body.rail-open .main > .task-panel{transform:none;box-shadow:-18px 0 50px rgba(3
 .bot-card .last{font-size:12px;color:var(--text-muted)}
 body[data-home] .shell > :not(.tb):not(.tabbar):not(#allbots-home){display:none !important}
 .run-dot{width:8px;height:8px;border-radius:50%;flex:none;display:none}
-.run-dot.running{display:inline-block;background:#f59e0b;animation:runpulse 1.4s ease-in-out infinite}
-.run-dot.done{display:inline-block;background:var(--success)}
-.run-dot.failed{display:inline-block;background:var(--bad)}
+/* One rule, on the tab as in the menu of all bots: running is green (and
+   beats), ended with errors is amber; a run that ended well and has not
+   been looked at yet is a green ring. */
+.run-dot.running{display:inline-block;background:var(--success);animation:runpulse 1.4s ease-in-out infinite}
+.run-dot.done{display:inline-block;background:none;box-shadow:inset 0 0 0 2px var(--success)}
+.run-dot.failed{display:inline-block;background:#f59e0b}
 @keyframes runpulse{0%,100%{opacity:1}50%{opacity:.3}}
 @media (prefers-reduced-motion:reduce){.run-dot.running{animation:none}}
 .run-state{font-size:12px;line-height:1.45;padding:9px 12px;border-radius:9px;border:1px solid var(--bdr);margin:0 0 12px;color:var(--text-primary)}

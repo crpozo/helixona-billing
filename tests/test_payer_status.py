@@ -129,18 +129,54 @@ class OnlyRead(unittest.TestCase):
             self.assertTrue(any(label in n for n in portal.NEVER_PRESS))
             self.assertNotIn(f'has-text("{label}', code)
             self.assertNotIn(f"'{label}'", code)
-        clicks = re.findall(r"\.click\((?:'|\")?([^)]*)", code)
-        self.assertEqual(len(clicks), 3, 'Search (two ways to find it) and the claim\'s own link')
-        self.assertIn('button:has-text("Search")', code)
+        # What is clicked: Search (two ways to find the button) and, in the
+        # claim's own row, the claim number.
+        self.assertEqual(len(re.findall(r'\.click\(', code)), 3)
+        self.assertIn("page.locator('button', has_text=re.compile(r'^\\s*Search\\s*$'))", code)
+        opener = code.split('def open_detail(', 1)[1].split('\nLINE_COLS', 1)[0]
+        self.assertEqual(len(re.findall(r'\.click\(', opener)), 1)
+        self.assertIn("row = page.locator('[data-hx-row=\"1\"]').first", opener, 'only inside the row of the claim')
+        self.assertIn('exact = re.compile(', opener, 'the claim number — never "View EOB" beside it')
         self.assertNotIn('download', code.lower())
 
-    def test_nothing_of_the_member_is_taken(self):
+    def test_nothing_of_the_member_is_kept(self):
         src = open(os.path.join(ROOT, 'src', 'payerstatus', 'portal.py'), encoding='utf-8').read()
-        self.assertNotIn('member name', src.split('def read_results', 1)[1].split('\ndef ', 1)[0].lower().replace("the member's name and id are not taken", ''))
+        reading = src.split('def read_results', 1)[1].split('\ndef ', 1)[0]
+        # The member's cell is only asked "is this the claim's patient": a
+        # yes or a no stays on the row, the name does not.
+        self.assertIn("'mine': same_person(cells[who + shift]", reading)
+        self.assertEqual(len(re.findall(r'cells\[who', reading)), 1)
         for label in portal.DETAIL_LABELS:
             self.assertNotRegex(label.lower(), r'member|name|address|birth|payee|subscriber')
         self.assertIn("for m in re.finditer(r'LINE\\s*(\\d+)", src, 'of the notes, only what is said of a line')
         self.assertNotIn('Claim message', src.split('"""', 2)[2], 'the claim message names the patient: not read')
+
+    def test_the_same_person_however_the_name_is_written(self):
+        same = portal.same_person
+        self.assertTrue(same('ROE MARY', 'Roe', 'Mary'))
+        self.assertTrue(same('Mary J. Roe-Smith', 'Roe Smith', 'Mary'))
+        self.assertTrue(same('ROE, MARY JANE', 'Roe', 'Mary'))
+        self.assertFalse(same('DOE JANE', 'Roe', 'Mary'))
+        self.assertFalse(same('ROE JOHN', 'Roe', 'Mary'), 'the same family is not the same person')
+        self.assertFalse(same('', 'Roe', 'Mary'))
+
+    def test_a_list_of_everything_is_not_an_answer(self):
+        # 2026-12-17, claim 136: "Showing 1–50 of 7,099 claims", none of its
+        # date of service — the portal's own list, the search had not run.
+        everything = {'rows': [row('X1', date(2026, 12, 17), [], '100.00', '0.00', '0.00', dos=date(2026, 12, 1)) for _ in range(50)], 'showing': 'Showing 1–50 of 7,099 claims'}
+        self.assertEqual(portal.for_this_visit(everything, DOS), [])
+        self.assertEqual(len(portal.for_this_visit({'rows': FIVE}, DOS)), 5)
+        self.assertEqual(portal.total_of('Showing 1–50 of 7,099 claims'), 7099)
+        src = open(os.path.join(ROOT, 'src', 'payerstatus', 'portal.py'), encoding='utf-8').read()
+        self.assertIn("if _no_results(page) or sig(now) != before:", src, 'the search has run when the opening list is no longer the one on the screen')
+        self.assertIn("out['arrived'] = page.evaluate(VALUES_JS, typed) or {}", src)
+        self.assertNotIn('value: ', portal.VALUES_JS, 'whether a value arrived is said, not the value')
+
+    def test_the_code_of_the_two_step_is_not_written_to_the_journal(self):
+        for name in (('utils', 'gmail_mfa.py'), ('blueshield', 'session.py'), ('main.py',)):
+            src = open(os.path.join(ROOT, 'src', *name), encoding='utf-8').read()
+            for line in re.findall(r'logger\.\w+\((.*)', src):
+                self.assertNotRegex(line, r'\{(mfa_)?code\}', f'{name[-1]}: {line[:80]}')
 
     def test_what_the_probe_writes_down(self):
         r = FIVE[1]
