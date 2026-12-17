@@ -32,7 +32,13 @@ DROPDOWN_STATUSES = [
 ]
 # … and the two that only the logs know (claim 65).
 LOG_ONLY_STATUSES = ['To Coding Team', 'To Annex AR']
-KNOWN_STATUSES = DROPDOWN_STATUSES + LOG_ONLY_STATUSES
+# … and the statuses the clinic no longer works in (the red rows of the SOP
+# sheet "Claim Status Codes", docs/b04 14.4) and those the other bots already
+# name. They are gone from the drop-down and still stand in old log lines.
+RETIRED_STATUSES = ['EV Pending', 'To AM Team', 'To Billing Team', 'To Credentialing', 'To Karina', 'Waiting for Denial',
+                    'Submitted to Symplisend', 'Paid', 'Requires review - eligibility', 'Revision required - Symplisend',
+                    'EOB Payer Denied', 'Denied', 'Rejected']
+KNOWN_STATUSES = DROPDOWN_STATUSES + LOG_ONLY_STATUSES + RETIRED_STATUSES
 
 SUBMITTED = 'Submitted'
 CH_ACCEPTED = 'Clearinghouse Accepted'
@@ -155,6 +161,22 @@ def parse_change(description, known=None):
         to = canonical(rest[3:], known)
         if to:
             return {'from': '', 'to': to, 'ok': True}
+    # The status it came FROM is one this code has never been told of — an
+    # old name — and the status it went TO is known: the line is taken, for
+    # the new status is what every date and every count is read from, and
+    # the unknown name is handed back to be written down.
+    half = []
+    start = 0
+    while True:
+        i = low.find(' to ', start)
+        if i < 0:
+            break
+        b = canonical(rest[i + 4:], known)
+        if b and rest[:i].strip():
+            half.append((rest[:i].strip(), b))
+        start = i + 1
+    if len(half) == 1:
+        return {'from': half[0][0], 'to': half[0][1], 'ok': True, 'unknown_from': half[0][0]}
     return {'from': '', 'to': '', 'ok': False}
 
 
@@ -213,7 +235,10 @@ def status_entries(rows, known=None):
             continue
         seen.add(key)
         got = parse_change(text, known)
-        out.append({'at': iso(at), 'user': r.get('user') or '', 'text': text, 'from': got['from'], 'to': got['to'], 'ok': got['ok'] and at is not None})
+        entry = {'at': iso(at), 'user': r.get('user') or '', 'text': text, 'from': got['from'], 'to': got['to'], 'ok': got['ok'] and at is not None}
+        if got.get('unknown_from'):
+            entry['unknown_from'] = got['unknown_from']
+        out.append(entry)
     out.sort(key=lambda e: e['at'])
     return out
 
@@ -261,6 +286,7 @@ def digest(status_rows, submission_rows, known=None):
         'sent_last_channel': sent[-1]['channel'] if sent else '', 'sent_last_payer': sent[-1]['payer'] if sent else '',
         'sent_count': len(sent),
         'unparsed': [e['text'][:200] for e in st if not e['ok']][:10],
+        'unknown_statuses': sorted({e['unknown_from'][:80] for e in st if e.get('unknown_from')})[:10],
     }
     return out
 
@@ -329,7 +355,8 @@ def assess(claim, today, tat, known=None):
         'submitted_at': claim.get('submitted_last_at') or '', 'submitted_first_at': claim.get('submitted_first_at') or '',
         'ch_accepted_at': claim.get('ch_accepted_last_at') or '', 'ch_accepted_first_at': claim.get('ch_accepted_first_at') or '',
         'sent_at': claim.get('sent_last_at') or '', 'sent_first_at': claim.get('sent_first_at') or '',
-        'sent_channel': claim.get('sent_last_channel') or '', 'sent_source': claim.get('sent_source') or '',
+        'sent_channel': claim.get('sent_last_channel') or '', 'sent_payer': claim.get('sent_last_payer') or '',
+        'sent_source': claim.get('sent_source') or '', 'group': (rule or {}).get('group') or '',
         'submit_cycles': int(claim.get('submit_cycles') or 0),
         'exceptions': codes, 'logs_read_at': claim.get('logs_read_at') or '', 'logs_read': logs_read,
     }
@@ -352,7 +379,14 @@ def summarize(rows):
     for r in rows:
         for c in r['exceptions']:
             codes[c] = codes.get(c, 0) + 1
+    groups = {}
+    for r in rows:
+        if r.get('group'):
+            g = groups.setdefault(r['group'], {'claims': 0, 'overdue': 0})
+            g['claims'] += 1
+            g['overdue'] += 1 if r['overdue'] else 0
     return {'claims': len(rows), 'read': sum(1 for r in rows if r['logs_read']), 'overdue': sum(1 for r in rows if r['overdue']),
+            'by_group': groups,
             'closed': sum(1 for r in rows if r.get('closed')),
             'no_tat': sum(1 for r in rows if r['tat_limit'] is None and not r.get('closed')),
             'within': sum(1 for r in rows if r['tat_limit'] is not None and r['days_in_status'] is not None and not r['overdue'] and not r.get('closed')),
