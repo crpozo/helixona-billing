@@ -5,9 +5,12 @@ Read-only in both. The answers go to the log on lines that begin B06-PROBE.
 
 In the portal, for each claim:
     1. the search form's boxes, by name (once);
-    2. which search finds the claim: "Patient number" = the eCW claim
-       number with the date of service; else the names with the date —
-       typed into the form, never written to the log;
+    2. which search finds the claim: the names with the date of service;
+       else "Patient number" = the eCW claim number (four characters or
+       more); else the date alone; else the names a week either side, and
+       the names with no dates — typed into the form, never written to the
+       log. With each: what the date boxes held when Search was pressed and
+       what the form's drop-downs were on;
     3. the list: its columns, "Showing … of …", each row (status, when it
        was last modified, the claim number's last six, its marks, the
        amounts), whether an Export button is there (never pressed);
@@ -44,6 +47,8 @@ PAYER_RX = re.compile(r'blue\s*shield', re.I)
 # In eCW nothing is pressed here but Cancel (by the caller's close_claim).
 NEVER_PRESS = ('OK', 'Ready to Submit (F6)', 'Set Status to HCFA (F7)', 'Set Claim to Electronic (F8)', 'Add Notes', 'Clear All')
 DIAG_DIR = '/tmp'
+PATIENT_NUMBER_MIN = 4      # the portal's box refuses fewer characters
+WIDER_DAYS = 7              # the second look by name: this many days either side of the visit
 
 ECW_LOOK_JS = r"""() => {
     // Where a note would go and what would save it — read off the claim
@@ -132,26 +137,40 @@ def probe_portal_claim(page, cid, claim, first):
     t0 = time.time()
     want = rules.mdy(dos)
     last, first_name = name_parts(claim.get('patient'))
+    names = {'last': last, 'first': first_name} if last and first_name else None
+    from datetime import timedelta
+    wide = ((want - timedelta(days=WIDER_DAYS)).strftime('%m/%d/%Y'), (want + timedelta(days=WIDER_DAYS)).strftime('%m/%d/%Y'))
     found, tried = None, []
-    # Three ways to find the claim, in order. A list with no row of the
-    # visit's date is not an answer: it is the portal's list of everything.
-    ways = [('Patient number = eCW claim number + dates', {'member': cid}, False),
-            ('last name + first name + dates', {'last': last, 'first': first_name} if last and first_name else None, False),
-            ('dates only, the rows then told apart by the member', {}, True)]
-    for how, kw, by_member in ways:
+    # The ways to find the claim, in order: the names with the visit's date
+    # first (what the biller does). A row counts only if its date of
+    # service is the visit's; a list with none of them is not an answer.
+    ways = [('last name + first name + the date of service', names, (dos, dos), False),
+            ('Patient number = eCW claim number + the date of service', {'member': cid} if len(cid) >= PATIENT_NUMBER_MIN else 'short', (dos, dos), False),
+            ('the date of service only, the rows then told apart by the member', {}, (dos, dos), True),
+            (f'last name + first name + {WIDER_DAYS} days either side', names, wide, False),
+            ('last name + first name, no dates — the rows told apart by their date of service', names, ('', ''), False)]
+    for how, kw, (start, end), by_member in ways:
         if kw is None:
             tried.append({'way': how, 'result': 'no name in the ledger'})
             continue
+        if kw == 'short':
+            tried.append({'way': how, 'result': f'not tried: the box wants {PATIENT_NUMBER_MIN} or more characters'})
+            continue
         ts = time.time()
-        ran = portal.search(page, dos, **kw)
+        ran = portal.search(page, start, end, **kw)
         got = portal.read_results(page, (last, first_name) if (by_member and last) else None) if ran['ran'] else {'rows': [], 'showing': '', 'none': False}
         mine = portal.for_this_visit(got, want)
         if by_member:
             mine = [r for r in mine if r.get('mine')]
         verdict = ('not run: ' + ran['why']) if not ran['ran'] else 'the portal found none' if got.get('none') else \
-            f"{len(mine)} row(s) of this visit" + ('' if mine or not got['rows'] else ' — the list is not for this visit: the filter did not take')
-        tried.append({'way': how, 'boxes filled': ran['filled'], 'each value arrived': ran['arrived'], 'dates': ran['dates'], 'showing': got.get('showing') or '',
-                      'rows on screen': len(got['rows']), 'result': verdict, 'seconds': round(time.time() - ts, 1),
+            f"{len(mine)} row(s) of this visit" + ('' if mine or not got['rows'] else ' — none of the rows is of this visit')
+        if ran['ran'] and ran.get('settled') is False:
+            verdict += ' · the list was still loading after 45 s'
+        tried.append({'way': how, 'boxes filled': ran['filled'], 'each value arrived': ran['arrived'], 'dates asked': ran['dates'],
+                      'date boxes when Search was pressed': ran.get('date boxes'), 'kind of date': ran.get('date kind'), 'drop-downs': ran.get('selects'),
+                      **({'dates taken out of other boxes': ran['dates taken out']} if ran.get('dates taken out') else {}),
+                      'showing': got.get('showing') or '', 'rows on screen': len(got['rows']), 'result': verdict, 'seconds': round(time.time() - ts, 1),
+                      **({'dates of service on the list': portal.dates_seen(got)} if got['rows'] and not mine else {}),
                       **({'form says': ran['form_errors']} if ran.get('form_errors') else {})})
         if mine:
             got = {**got, 'rows': mine}
@@ -182,8 +201,8 @@ def probe_portal_claim(page, cid, claim, first):
     number = pick['choice']['number']
     offered = portal.row_clicks(page, number)
     _say(f'claim {cid} · 5. what can be clicked in its row', {'row is clickable': offered.get('row_is_clickable'), 'items': offered.get('items')})
-    where, how_opened = portal.open_detail(page, number)
-    _say(f'claim {cid} · 5. opening the detail', how_opened)
+    where, how_opened, led = portal.open_detail(page, number)
+    _say(f'claim {cid} · 5. opening the detail', {'opened by': how_opened, 'each click led to (path · title)': led})
     if where is None:
         _shot(page, f'{cid}_no_detail')
         return out

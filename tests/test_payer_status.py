@@ -129,9 +129,13 @@ class OnlyRead(unittest.TestCase):
             self.assertTrue(any(label in n for n in portal.NEVER_PRESS))
             self.assertNotIn(f'has-text("{label}', code)
             self.assertNotIn(f"'{label}'", code)
-        # What is clicked: Search (two ways to find the button) and, in the
-        # claim's own row, the claim number.
-        self.assertEqual(len(re.findall(r'\.click\(', code)), 3)
+        # What is clicked: Search (two ways to find the button), the form's
+        # drop-down for the kind of date and its "service" option, and, in
+        # the claim's own row, the claim number.
+        self.assertEqual(len(re.findall(r'\.click\(', code)), 5)
+        chooser = code.split('def date_kind(', 1)[1].split('\ndef ', 1)[0]
+        self.assertIn("if not re.search(r'\\bdate', both, re.I):", chooser, 'only a drop-down about dates is ever opened')
+        self.assertIn("_choose(page, sel['i'], r'service')", chooser)
         self.assertIn("page.locator('button', has_text=re.compile(r'^\\s*Search\\s*$'))", code)
         opener = code.split('def open_detail(', 1)[1].split('\nLINE_COLS', 1)[0]
         self.assertEqual(len(re.findall(r'\.click\(', opener)), 1)
@@ -168,9 +172,45 @@ class OnlyRead(unittest.TestCase):
         self.assertEqual(len(portal.for_this_visit({'rows': FIVE}, DOS)), 5)
         self.assertEqual(portal.total_of('Showing 1–50 of 7,099 claims'), 7099)
         src = open(os.path.join(ROOT, 'src', 'payerstatus', 'portal.py'), encoding='utf-8').read()
-        self.assertIn("if _no_results(page) or sig(now) != before:", src, 'the search has run when the opening list is no longer the one on the screen')
+        self.assertIn("if not (none or sig(now) != before):", src, 'the search has run when the opening list is no longer the one on the screen')
+        # 2026-12-17, claims 2524 and 4886: "none" on every way. A table
+        # emptied while the portal fetches is not an answer — the same
+        # answer three reads running is.
+        self.assertIn("answered = (bool(now.get('rows')) or none) and not now.get('loading')", src)
+        self.assertIn('if still >= 2:', src)
+        # "Enter 4 or more characters": refused by the form, nothing to wait for.
+        self.assertIn("out['why'] = f\"the form refuses it: {out['form_errors']}\"", src)
         self.assertIn("out['arrived'] = page.evaluate(VALUES_JS, typed) or {}", src)
         self.assertNotIn('value: ', portal.VALUES_JS, 'whether a value arrived is said, not the value')
+
+    def test_the_ways_to_find_a_claim_and_their_order(self):
+        src = open(os.path.join(ROOT, 'src', 'payerstatus', 'probe.py'), encoding='utf-8').read()
+        ways = src.split('    ways = [', 1)[1].split(']\n    for how', 1)[0]
+        order = [ways.index(w) for w in ("'last name + first name + the date of service'", "'Patient number = eCW claim number + the date of service'",
+                                         "'the date of service only", "days either side'", "no dates")]
+        self.assertEqual(order, sorted(order), 'the names first; the wider looks last')
+        from src.payerstatus import probe
+        self.assertEqual((probe.PATIENT_NUMBER_MIN, probe.WIDER_DAYS), (4, 7))
+        self.assertIn("{'member': cid} if len(cid) >= PATIENT_NUMBER_MIN else 'short'", ways)
+        # Whatever the way, a row counts only if its date of service is the visit's.
+        self.assertIn('mine = portal.for_this_visit(got, want)', src)
+        self.assertIn("'date boxes when Search was pressed': ran.get('date boxes')", src)
+        self.assertIn("'kind of date': ran.get('date kind')", src)
+
+    def test_the_dates_on_a_list_that_is_not_for_the_visit(self):
+        got = {'rows': [row('X1', date(2026, 12, 17), [], '1.00', '0.00', '0.00', dos=date(2026, 1, 21)), row('X2', date(2026, 12, 17), [], '1.00', '0.00', '0.00', dos=date(2026, 1, 21)),
+                        row('X3', date(2026, 12, 17), [], '1.00', '0.00', '0.00', dos=date(2026, 1, 19))]}
+        self.assertEqual(portal.dates_seen(got), {'01/19/2026': 1, '01/21/2026': 2})
+
+    def test_the_detail_is_waited_for_and_what_came_is_said(self):
+        src = open(os.path.join(ROOT, 'src', 'payerstatus', 'portal.py'), encoding='utf-8').read()
+        opener = src.split('def open_detail(', 1)[1].split('\nLINE_COLS', 1)[0]
+        self.assertEqual(portal.DETAIL_WAIT_S, 15)
+        self.assertIn("st.get('labels') or st.get('at')", opener, 'the address says claimDetails, or the labels show')
+        self.assertIn("'path': at.get('path', ''), 'title': at.get('title', '')", opener)
+        self.assertIn('location.pathname', portal.AFTER_CLICK_JS)
+        self.assertNotIn('location.href', portal.AFTER_CLICK_JS, 'the path only: the query may carry the claim')
+        self.assertNotIn('href', opener.split('tries.append(', 1)[1].split(')', 1)[0])
 
     def test_the_code_of_the_two_step_is_not_written_to_the_journal(self):
         for name in (('utils', 'gmail_mfa.py'), ('blueshield', 'session.py'), ('main.py',)):

@@ -66,7 +66,9 @@ RESULTS_JS = r"""(() => {
     if (best) { best.errors = form; best.search_disabled = !!search && (search.disabled || search.getAttribute('aria-disabled') === 'true'); }
     const showing = (body.match(/showing\s+[\d,]+\s*[–-]\s*[\d,]+\s+of\s+[\d,]+\s+claims?/i) || [''])[0];
     const buttons = Array.from(document.querySelectorAll('button, a')).map(txt).filter(t => /export|print|show more|next|previous/i.test(t) && t.length < 40);
-    return {hdrs: best ? best.hdrs : [], rows: best ? best.rows : [], showing, buttons: Array.from(new Set(buttons)).slice(0, 10),
+    const seen = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+    const loading = Array.from(document.querySelectorAll('mat-spinner, mat-progress-spinner, mat-progress-bar, [role="progressbar"], .spinner, .loading')).some(seen);
+    return {hdrs: best ? best.hdrs : [], rows: best ? best.rows : [], showing, loading, buttons: Array.from(new Set(buttons)).slice(0, 10),
             errors: best ? best.errors : form, search_disabled: best ? best.search_disabled : (!!search && search.disabled)};
 })"""
 
@@ -78,6 +80,28 @@ VALUES_JS = r"""((wanted) => {
     for (const [name, i, value] of wanted) out[name] = !!inputs[i] && (inputs[i].value || '').trim().toLowerCase() === String(value).trim().toLowerCase();
     return out;
 })"""
+
+SELECTS_JS = r"""(() => {
+    // Every drop-down of the search form: what names it and what it is set
+    // to. A form's own choices — nothing of a member.
+    const txt = el => (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+    return Array.from(document.querySelectorAll('mat-select, select, [role="combobox"]')).map((el, i) => {
+        const r = el.getBoundingClientRect();
+        const ff = el.closest('mat-form-field, .mat-form-field, .form-group');
+        const lab = ff ? ff.querySelector('mat-label, label') : null;
+        const value = el.tagName === 'SELECT' ? ((el.selectedOptions[0] || {}).text || '') : txt(el.querySelector('.mat-mdc-select-value-text, .mat-select-value-text, .mat-select-min-line') || el);
+        return {i, shown: r.width > 0 && r.height > 0, name: ((lab ? txt(lab) : '') || el.getAttribute('aria-label') || el.getAttribute('formcontrolname') || el.getAttribute('placeholder') || '').slice(0, 60),
+                value: value.slice(0, 60)};
+    }).filter(d => d.shown);
+})"""
+
+BOX_VALUES_JS = r"""((idx) => {
+    // What each of these boxes holds — asked only of the date boxes.
+    const inputs = Array.from(document.querySelectorAll('input'));
+    return idx.map(i => inputs[i] ? (inputs[i].value || '') : null);
+})"""
+
+AFTER_CLICK_JS = r"""(() => ({path: location.pathname, title: (document.title || '').slice(0, 60)}))"""
 
 ROW_CLICKS_JS = r"""((number) => {
     // What can be clicked in the row of this claim: tag, role, where it
@@ -93,6 +117,8 @@ ROW_CLICKS_JS = r"""((number) => {
                 target: e.getAttribute('target') || ''};
     });
     row.setAttribute('data-hx-row', '1');
+    const link = Array.from(row.querySelectorAll('a[href]')).find(a => /claimdetails/i.test(a.getAttribute('href') || ''));
+    if (link) link.setAttribute('data-hx-detail', '1');
     const cellPointer = Array.from(row.querySelectorAll('td, mat-cell')).some(c => getComputedStyle(c).cursor === 'pointer');
     return {row: true, items, row_is_clickable: getComputedStyle(row).cursor === 'pointer' || cellPointer};
 })"""
@@ -100,8 +126,12 @@ ROW_CLICKS_JS = r"""((number) => {
 ON_DETAIL_JS = r"""(() => {
     // A claim's detail is on the screen: by what the page says, not by its
     // address alone.
+    // The address says "claimDetails" before the page has drawn; the page
+    // is the detail once it shows the claim's own labels.
     const body = (document.body && document.body.innerText) || '';
-    return /allowed amount/i.test(body) && /claim received/i.test(body) && /procedure code/i.test(body);
+    const labels = /allowed amount/i.test(body) && /claim received/i.test(body);
+    const table = !!Array.from(document.querySelectorAll('th, [role="columnheader"], mat-header-cell')).find(h => /claim number/i.test(h.innerText || ''));
+    return {labels, at: /claimdetails/i.test(location.pathname), list: table && !labels, lines: /procedure code/i.test(body)};
 })"""
 
 DETAIL_JS = r"""((labels) => {
@@ -161,13 +191,62 @@ def _field(fields, pattern, nth=0):
     return hits[nth] if len(hits) > nth else None
 
 
-def search(page, dos, member='', last='', first=''):
-    """Fill the form — dates of service (start = end = the visit's date) and,
-    if given, the "Member ID/Subscriber ID/Patient number" box or the two
-    name boxes — and Search. Returns {'filled' (names of the boxes),
-    'arrived' (did each value reach its box), 'ran', 'why'}. What is typed
-    is not logged."""
-    out = {'filled': [], 'arrived': {}, 'ran': False, 'why': '', 'dates': f'{dos} → {dos}' if dos else ''}
+def _fmt(d):
+    return d.strftime('%m/%d/%Y') if d else ''
+
+
+def form_selects(page):
+    try:
+        return page.evaluate(SELECTS_JS) or []
+    except Exception:
+        return []
+
+
+def _choose(page, index, pattern):
+    """Open the drop-down at `index` and take the option that matches →
+    (the options it offered, the one taken or '')."""
+    sels = page.query_selector_all('mat-select, select, [role="combobox"]')
+    if index >= len(sels):
+        return [], ''
+    sels[index].scroll_into_view_if_needed()
+    sels[index].click()
+    time.sleep(1.0)
+    offered = page.evaluate(r"""(() => Array.from(document.querySelectorAll('mat-option, [role="option"]')).map(o => (o.textContent || '').trim()))""") or []
+    want = next((o for o in offered if re.search(pattern, o, re.I)), '')
+    took = bool(want) and page.evaluate(r"""((wanted) => { for (const o of document.querySelectorAll('mat-option, [role="option"]')) {
+        if ((o.textContent || '').trim() === wanted) { o.click(); return true; } } return false; })""", want)
+    if not took:
+        page.keyboard.press('Escape')
+    time.sleep(0.5)
+    return offered[:12], want if took else ''
+
+
+def date_kind(page, out):
+    """The dates asked for are dates of service. If the form has a
+    drop-down for the KIND of date (service, received, payment) and it is
+    on anything else — another bot searches by payment date — it is put
+    on the date of service. Written down either way."""
+    for sel in form_selects(page):
+        both = f"{sel['name']} {sel['value']}"
+        if not re.search(r'\bdate', both, re.I):
+            continue
+        if re.search(r'service', sel['value'], re.I):
+            out['date kind'] = f"{sel['name'] or 'drop-down'}: {sel['value']} (as found)"
+            return
+        offered, took = _choose(page, sel['i'], r'service')
+        out['date kind'] = f"{sel['name'] or 'drop-down'}: was {sel['value']!r}, offered {offered}, " + (f"set to {took!r}" if took else 'NO date-of-service option — left as it was')
+        return
+    out['date kind'] = 'no drop-down for the kind of date on the form'
+
+
+def search(page, start='', end='', member='', last='', first=''):
+    """Fill the form — the dates of service from `start` to `end` (MM/DD/YYYY;
+    none = no dates) and, if given, the "Member ID/Subscriber ID/Patient
+    number" box or the two name boxes — and Search. Returns {'filled' (names
+    of the boxes), 'arrived' (did each value reach its box), 'date boxes'
+    (what each date box held when Search was pressed), 'selects', 'date
+    kind', 'ran', 'why'}. Of what is typed only the dates are logged."""
+    out = {'filled': [], 'arrived': {}, 'ran': False, 'why': '', 'dates': f'{start} → {end}' if start else 'none', 'date boxes': {}, 'selects': {}}
     if not open_search(page):
         out['why'] = 'the search form did not open'
         return out
@@ -175,10 +254,15 @@ def search(page, dos, member='', last='', first=''):
     # The list the page opens with: its count line and its first rows.
     sig = lambda g: ((g.get('showing') or ''), len(g.get('rows') or []), tuple(' '.join(r[:4]) for r in (g.get('rows') or [])[:3]))
     before = sig(page.evaluate(RESULTS_JS) or {})
+    date_kind(page, out)
+    out['selects'] = {(s['name'] or f"drop-down {s['i']}"): s['value'] for s in form_selects(page)}
     fields = form_fields(page)
     handles = page.query_selector_all('input')
-    start = _field(fields, r'start') or _field(fields, r'date', 0)
-    end = _field(fields, r'end') or _field(fields, r'date', 1)
+    dated = [f for f in fields if re.search(r'date|start|end|from\b|\bto\b', f['name'], re.I)]
+    # Two pairs of date boxes may be on the form: dates of service first,
+    # status / payment dates second. The first pair is the one filled.
+    start_box = _field(fields, r'start') or (dated[0] if dated else None)
+    end_box = _field(fields, r'end') or (dated[1] if len(dated) > 1 else None)
     typed = []
 
     def put(name, box, value):
@@ -199,19 +283,38 @@ def search(page, dos, member='', last='', first=''):
             return out
         put('Last name', lb, last)
         put('First name', fb, first)
-    if dos and start and end:
-        put('Start date', start, dos)
-        put('End date', end, dos)
-    elif dos:
+    if start and start_box and end_box:
+        put('Start date', start_box, start)
+        put('End date', end_box, end or start)
+    elif start:
         out['why'] = 'no date boxes on the form'
         return out
     try:
         out['arrived'] = page.evaluate(VALUES_JS, typed) or {}
     except Exception:
         out['arrived'] = {}
+    # What every date box holds as Search is pressed — a date left in a box
+    # this search did not fill (a payment date of an earlier search) is
+    # taken out first, and said.
+    try:
+        used = {start_box['i'], end_box['i']} if (start and start_box and end_box) else set()
+        held = page.evaluate(BOX_VALUES_JS, [f['i'] for f in dated]) or []
+        for f, value in zip(dated, held):
+            if value and f['i'] not in used:
+                _type_into(page, handles[f['i']], '')
+                out.setdefault('dates taken out', []).append(f"{f['name'][:40]} (#{f['i']}) held {value}")
+        held = page.evaluate(BOX_VALUES_JS, [f['i'] for f in dated]) or []
+        out['date boxes'] = {f"{f['name'][:40]} (#{f['i']})": value for f, value in zip(dated, held)}
+    except Exception:
+        pass
     state = page.evaluate(RESULTS_JS) or {}
     out['form_errors'] = state.get('errors') or []
     out['search_disabled'] = bool(state.get('search_disabled'))
+    if out['form_errors']:
+        # The form refuses what was typed ("Enter 4 or more characters"):
+        # there is nothing to wait for.
+        out['why'] = f"the form refuses it: {out['form_errors']}"
+        return out
     try:
         page.locator('button', has_text=re.compile(r'^\s*Search\s*$')).first.click(timeout=5000)
     except Exception:
@@ -223,18 +326,31 @@ def search(page, dos, member='', last='', first=''):
     # The page opens with a list of everything ("Showing 1–50 of 7,099").
     # The search has run when what is listed is no longer that — the count
     # line or the first rows changed — or the portal says it found nothing.
-    # Until then what is on the screen is not an answer.
-    deadline = time.time() + 60
+    # And it has ANSWERED only when the list has stopped moving: an empty
+    # table while the portal is still fetching is not "none".
+    deadline = time.time() + 45
+    last_seen, still = None, 0
     while time.time() < deadline:
         time.sleep(0.7)
         now = page.evaluate(RESULTS_JS) or {}
-        if _no_results(page) or sig(now) != before:
-            out['ran'] = True
+        none = _no_results(page)
+        if not (none or sig(now) != before):
+            continue
+        out['ran'] = True
+        answered = (bool(now.get('rows')) or none) and not now.get('loading')
+        seen = (sig(now), none)
+        still = still + 1 if (answered and seen == last_seen) else 0
+        last_seen = seen
+        if still >= 2:                              # the same answer three reads running
+            out['settled'] = True
             break
     if not out['ran']:
+        now = page.evaluate(RESULTS_JS) or {}
+        out['form_errors'] = now.get('errors') or []
         out['why'] = 'the list did not change after Search — the portal did not run it' + (' (the button is disabled)' if out['search_disabled'] else '') \
                      + (f" · the form says: {out['form_errors']}" if out['form_errors'] else '')
-    time.sleep(0.8)
+    elif not out.get('settled'):
+        out['settled'] = False                      # read as it stood after 45 s; the caller says so
     return out
 
 
@@ -302,6 +418,16 @@ def for_this_visit(got, dos):
     return rows
 
 
+def dates_seen(got):
+    """The dates of service on the list, each with how many rows — to see
+    what the portal answered with when none is the visit's."""
+    seen = {}
+    for r in got.get('rows') or []:
+        key = _fmt(r.get('dos')) or '?'
+        seen[key] = seen.get(key, 0) + 1
+    return dict(sorted(seen.items())[:12])
+
+
 def row_clicks(page, number):
     try:
         return page.evaluate(ROW_CLICKS_JS, number) or {}
@@ -309,24 +435,55 @@ def row_clicks(page, number):
         return {}
 
 
-def on_detail(page):
+def detail_state(page):
     try:
-        return bool(page.evaluate(ON_DETAIL_JS))
+        return page.evaluate(ON_DETAIL_JS) or {}
     except Exception:
-        return False
+        return {}
 
 
-def open_detail(page, number, wait_s=40):
+def on_detail(page):
+    """The claim's detail is drawn: its own labels are on the screen."""
+    return bool(detail_state(page).get('labels'))
+
+
+def after_click(page):
+    """Where the page is and what it is called — the path only, never the
+    query (it may carry the claim)."""
+    try:
+        return page.evaluate(AFTER_CLICK_JS) or {}
+    except Exception:
+        return {}
+
+
+DETAIL_WAIT_S = 15
+
+
+def open_detail(page, number, wait_s=DETAIL_WAIT_S):
     """Open the claim's detail from its row → (the page it is on, how it was
-    opened) or (None, why not). The claim number is the way in; it may be a
-    link, a button or a cell that takes the click, and may open a new tab.
+    opened, what each try led to). The claim number is the way in: a link
+    to …/claims/claimDetails that the portal follows inside the same page,
+    or in a new tab. After each click up to `wait_s` seconds are given for
+    the address to say claimDetails or the claim's labels to show. The last
+    resort is the link's own address, followed as the browser would.
     "View EOB" in the same row is never the thing clicked."""
     offered = row_clicks(page, number)
     if not offered.get('row'):
-        return None, 'the row of the claim is not on the screen'
+        return None, 'the row of the claim is not on the screen', []
     row = page.locator('[data-hx-row="1"]').first
     tries = []
     exact = re.compile(r'^\s*' + re.escape(number) + r'(\s*\(.*\))*\s*$')
+
+    def arrived(where, how):
+        """Wait for the detail on `where`; note where the click led."""
+        came = _wait_for(where, lambda: (lambda st: st.get('labels') or st.get('at'))(detail_state(where)), timeout=wait_s, poll=0.5)
+        if came:                                   # the address changed: now the page's own labels
+            _wait_for(where, lambda: on_detail(where), timeout=wait_s, poll=0.5)
+        st, at = detail_state(where), after_click(where)
+        tries.append({'clicked': how, 'path': at.get('path', ''), 'title': at.get('title', ''), 'labels shown': bool(st.get('labels')),
+                      'still the list': bool(st.get('list'))})
+        return bool(st.get('labels'))
+
     for how, target in (('the claim number (a link or a button)', row.locator('a, button, [role="link"], [role="button"]').filter(has_text=exact)),
                         ('the text of the claim number', row.get_by_text(number, exact=False)),
                         ('the cell of the claim number', row.locator('td, mat-cell, [role="cell"], [role="gridcell"]').filter(has_text=number))):
@@ -337,7 +494,7 @@ def open_detail(page, number, wait_s=40):
             el.scroll_into_view_if_needed(timeout=4000)
             opened = None
             try:
-                with page.context.expect_page(timeout=3500) as fresh:
+                with page.context.expect_page(timeout=3000) as fresh:
                     el.click(timeout=6000)
                 opened = fresh.value
             except Exception:
@@ -348,18 +505,31 @@ def open_detail(page, number, wait_s=40):
                     opened.wait_for_load_state('domcontentloaded', timeout=20000)
                 except Exception:
                     pass
-            if _wait_for(where, lambda: on_detail(where), timeout=wait_s if not tries else 12, poll=0.5):
+            label = how + (' · in a new tab' if opened else '')
+            if arrived(where, label):
                 time.sleep(1.0)
-                return where, how + (' · in a new tab' if opened else '')
-            tries.append(how)
+                return where, label, tries
             if opened:
                 try:
                     opened.close()
                 except Exception:
                     pass
+            if not detail_state(page).get('list'):
+                break                              # the page left the list for somewhere else: no second click here
         except Exception as e:
-            tries.append(f'{how}: {str(e)[:60]}')
-    return None, f"clicked {tries or 'nothing'} and no detail came"
+            tries.append({'clicked': how, 'error': str(e)[:60]})
+    # The link's own address, as the browser would follow it. Read in the
+    # page and used there — it is not written down.
+    try:
+        href = page.evaluate("""(() => { const a = document.querySelector('a[data-hx-detail="1"]'); return a ? a.href : ''; })""")
+        if href and re.search(r'claimdetails', href, re.I):
+            page.goto(href, wait_until='domcontentloaded', timeout=45000)
+            if arrived(page, "the link's own address"):
+                time.sleep(1.0)
+                return page, "the link's own address", tries
+    except Exception as e:
+        tries.append({'clicked': "the link's own address", 'error': str(e)[:60]})
+    return None, 'no detail came', tries
 
 
 LINE_COLS = (('line', r'^line'), ('dos', r'dates? of service'), ('pos', r'place of service'), ('units', r'units'), ('code', r'procedure'),
