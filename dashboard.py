@@ -4140,7 +4140,7 @@ window.scrollToEl = function(sel){
                   <td class="num">${r.closed ? '' : r.overdue ? `<span style="color:var(--bad);font-weight:700" title="${r.tat_type === 'business' ? nf(r.days_counted) + ' business days in this status' : ''}">${nf(r.days_over)}${r.tat_type === 'business' ? '<span style="font-size:10px;font-weight:500"> bd</span>' : ''}</span>` : (r.tat_limit != null && r.days_in_status != null ? '<span style="color:var(--text-muted)">—</span>' : '')}</td>
                   <td>${esc(r.submitted_at || '—')}</td>
                   <td>${esc(r.ch_accepted_at || '—')}</td>
-                  <td>${esc(r.sent_at || '—')}<div style="font-size:11px;color:var(--text-muted)">${esc([r.sent_channel, r.sent_payer ? 'to ' + r.sent_payer : '', r.sent_source === 'Claim Status' ? 'from the status log' : ''].filter(Boolean).join(' · '))}</div></td>
+                  <td title="${r.sent_at ? 'From Billing Logs → Claim Submission. First sent: ' + esc(r.sent_first_at || r.sent_at) : 'Billing Logs → Claim Submission has no entry for this claim'}">${r.sent_at ? esc(r.sent_at) : (r.no_submission_log ? '<span style="color:var(--text-muted)">no submission log</span>' : '—')}<div style="font-size:11px;color:var(--text-muted)">${esc([r.sent_channel, r.sent_payer ? 'to ' + r.sent_payer : ''].filter(Boolean).join(' · '))}</div></td>
                   <td>${note(r)}</td>
                 </tr>`).join('');
         }
@@ -5902,7 +5902,7 @@ def _priority_rows():
 _submission_cache = {'at': 0.0, 'data': None}
 SUBMISSION_COLS = ['claim_id', 'dos', 'patient', 'payer', 'balance', 'status', 'closed', 'last_change_at', 'last_change_from', 'days_in_status',
                    'tat_text', 'tat_type', 'days_counted', 'overdue', 'days_over', 'submitted_at', 'submitted_first_at', 'ch_accepted_at',
-                   'ch_accepted_first_at', 'sent_at', 'sent_first_at', 'sent_channel', 'sent_payer', 'sent_source', 'submit_cycles', 'group', 'exceptions', 'logs_read_at']
+                   'ch_accepted_first_at', 'sent_at', 'sent_first_at', 'sent_channel', 'sent_payer', 'sent_source', 'no_submission_log', 'submit_cycles', 'group', 'exceptions', 'logs_read_at']
 
 
 def _submission_data(fresh=False):

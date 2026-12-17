@@ -204,6 +204,9 @@ def _splits(rest, known):
 SUBMISSION_RX = re.compile(r'^\s*(electronic|paper)\s+submission\s+to\s+(.*?)\s*$', re.I | re.S)
 
 
+SENT_SOURCE = 'Claim Submission'      # the one source of the "Sent" column
+
+
 def parse_submission(description):
     """"Electronic Submission to <payer>" / "Paper Submission to <payer>"."""
     m = SUBMISSION_RX.match(re.sub(r'\s+', ' ', str(description or '')))
@@ -269,9 +272,14 @@ def digest(status_rows, submission_rows, known=None):
     The last change is the greatest Date/Time, never the top row. Submitted
     and Clearinghouse Accepted are the entries whose NEW status is that;
     the first and the last of each are kept (a claim sent back and sent
-    again has several). "Sent" is the Claim Submission log's own date —
-    it also holds the paper sendings, which change no status — and, where
-    that log has nothing, the change to Submitted."""
+    again has several).
+
+    "Sent" is the Claim Submission log's own date and nothing else (the
+    clinic, 2026-12-18): the last sending, the first kept, each with its
+    channel (paper or electronic) and its payer. It holds the paper
+    sendings too, which change no status. A claim with no entry in that
+    log has NO sent date — the change to Submitted is not put in its place;
+    it has its own column."""
     st = status_entries(status_rows, known)
     sub = submission_entries(submission_rows)
     good = [e for e in st if e['ok']]
@@ -286,9 +294,9 @@ def digest(status_rows, submission_rows, known=None):
         'submitted_first_at': subm[0]['at'] if subm else '', 'submitted_last_at': subm[-1]['at'] if subm else '',
         'ch_accepted_first_at': cha[0]['at'] if cha else '', 'ch_accepted_last_at': cha[-1]['at'] if cha else '',
         'submit_cycles': len(subm),
-        'sent_source': 'Claim Submission' if sent else ('Claim Status' if subm else ''),
-        'sent_first_at': (sent[0]['at'] if sent else (subm[0]['at'] if subm else '')),
-        'sent_last_at': (sent[-1]['at'] if sent else (subm[-1]['at'] if subm else '')),
+        'sent_source': SENT_SOURCE if sent else '',
+        'sent_first_at': sent[0]['at'] if sent else '', 'sent_last_at': sent[-1]['at'] if sent else '',
+        'sent_first_channel': sent[0]['channel'] if sent else '', 'sent_first_payer': sent[0]['payer'] if sent else '',
         'sent_last_channel': sent[-1]['channel'] if sent else '', 'sent_last_payer': sent[-1]['payer'] if sent else '',
         'sent_count': len(sent),
         'unparsed': [e['text'][:200] for e in st if not e['ok']][:10],
@@ -337,6 +345,7 @@ def assess(claim, today, tat, known=None):
         if claim.get('unparsed'):
             codes.append(UNPARSED_DESCRIPTION)
     rule = tat['table'].get(norm(status))
+    from_log = claim.get('sent_source') == SENT_SOURCE
     if status and not rule and not canonical(status, known):
         codes.append(UNKNOWN_STATUS)
     # Days in the status are calendar days, always: it is what a person
@@ -360,9 +369,13 @@ def assess(claim, today, tat, known=None):
         'days_counted': counted, 'days_over': (counted - rule['limit']) if overdue else 0,
         'submitted_at': claim.get('submitted_last_at') or '', 'submitted_first_at': claim.get('submitted_first_at') or '',
         'ch_accepted_at': claim.get('ch_accepted_last_at') or '', 'ch_accepted_first_at': claim.get('ch_accepted_first_at') or '',
-        'sent_at': claim.get('sent_last_at') or '', 'sent_first_at': claim.get('sent_first_at') or '',
-        'sent_channel': claim.get('sent_last_channel') or '', 'sent_payer': claim.get('sent_last_payer') or '',
-        'sent_source': claim.get('sent_source') or '', 'group': (rule or {}).get('group') or '',
+        # Sent: from the Claim Submission log only. A claim stored before
+        # 2026-12-18 may carry the change to Submitted in these fields
+        # (sent_source 'Claim Status'): that is not shown as its sent date.
+        'sent_at': (claim.get('sent_last_at') or '') if from_log else '', 'sent_first_at': (claim.get('sent_first_at') or '') if from_log else '',
+        'sent_channel': (claim.get('sent_last_channel') or '') if from_log else '', 'sent_payer': (claim.get('sent_last_payer') or '') if from_log else '',
+        'sent_source': SENT_SOURCE if from_log else '', 'no_submission_log': logs_read and not from_log,
+        'group': (rule or {}).get('group') or '',
         'submit_cycles': int(claim.get('submit_cycles') or 0),
         'exceptions': codes, 'logs_read_at': claim.get('logs_read_at') or '', 'logs_read': logs_read,
     }

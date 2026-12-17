@@ -51,7 +51,7 @@ LIST_FIELDS = ('patient', 'payer', 'dos', 'status', 'charges', 'paid', 'adjustme
 SNAPSHOT_FIELDS = ('claim_id',) + LIST_FIELDS + (
     'list_seen_at', 'logs_read_at', 'list_status_at_read', 'status_complete', 'submission_complete', 'submission_log_found',
     'last_change_at', 'last_change_from', 'last_change_to', 'last_change_user', 'submitted_first_at', 'submitted_last_at',
-    'ch_accepted_first_at', 'ch_accepted_last_at', 'submit_cycles', 'sent_source', 'sent_first_at', 'sent_last_at',
+    'ch_accepted_first_at', 'ch_accepted_last_at', 'submit_cycles', 'sent_source', 'sent_first_at', 'sent_last_at', 'sent_first_channel', 'sent_first_payer',
     'sent_last_channel', 'sent_last_payer', 'sent_count', 'unparsed', 'unknown_statuses', 'read_error', 'status_rows', 'submission_rows',
     # B04: the claim's header, its notes, and when they were last looked at.
     'claim_date', 'service_date', 'header_status', 'follow_up_read_at', 'follow_up_rows', 'last_note_at', 'last_note_by',

@@ -6,6 +6,7 @@ held here is the order of things: a row is believed only under the radio
 that was asked for, nothing is left open, one claim never stops a run.
 No patient's name is in this file.
 """
+import json
 import os
 import random
 import re
@@ -266,15 +267,61 @@ class Claim65(unittest.TestCase):
         self.assertEqual(a['days_in_status'], 313)
 
     def test_the_date_it_was_sent(self):
-        # From Claim Submission — which also has the paper sendings, that
-        # change no status — and, without that log, from the status log.
+        # The clinic, 2026-12-18: the date a claim was sent is the Claim
+        # Submission log's — the last, the first kept — with its channel
+        # and its payer. It also has the paper sendings, that change no
+        # status.
         a, dg = self._assess(CLAIM_65)
-        self.assertEqual((a['sent_at'], a['sent_first_at'], a['sent_channel'], a['sent_source']),
-                         ('2026-02-06 13:22:34', '2025-11-25 02:04:20', 'electronic', 'Claim Submission'))
-        self.assertEqual((dg['sent_count'], dg['sent_last_payer']), (4, 'PAYER A'))
-        a, _ = self._assess(CLAIM_65, sent_pairs=[])
-        self.assertEqual((a['sent_at'], a['sent_first_at'], a['sent_channel'], a['sent_source']),
-                         ('2026-02-06 13:22:34', '2025-10-29 12:41:44', '', 'Claim Status'))
+        self.assertEqual((a['sent_at'], a['sent_first_at'], a['sent_channel'], a['sent_source'], a['sent_payer']),
+                         ('2026-02-06 13:22:34', '2025-11-25 02:04:20', 'electronic', 'Claim Submission', 'PAYER A'))
+        self.assertEqual((dg['sent_count'], dg['sent_last_payer'], dg['sent_first_channel'], dg['sent_first_payer']), (4, 'PAYER A', 'paper', 'PAYER A'))
+        self.assertIs(a['no_submission_log'], False)
+
+    def test_claim_65_sent_on_paper_the_date_is_the_submission_logs(self):
+        # The claim as it stood after its paper sending of 01-14-2026: the
+        # status log has it going to Submitted at 03:02:19 (by Print HCFA);
+        # the Claim Submission log has the sending itself at 03:02:22. Sent
+        # is the second — and "Submitted" keeps the first, in its own column.
+        upto = [p for p in CLAIM_65 if rules.parse_dt(p[0]) <= rules.parse_dt('01-14-2026 23:59:59')]
+        a, dg = self._assess(upto, sent_pairs=CLAIM_65_SENT[2:])
+        self.assertEqual((a['sent_at'], a['sent_channel'], a['sent_payer'], a['sent_source']), ('2026-01-14 03:02:22', 'paper', 'PAYER A', 'Claim Submission'))
+        self.assertEqual(a['sent_first_at'], '2025-11-25 02:04:20', 'the first sending, also on paper, is kept')
+        self.assertTrue(a['submitted_at'].startswith('2026-01-14'))
+        self.assertNotEqual(a['sent_at'], a['submitted_at'], 'the log of sendings, not the change of status')
+        # A paper sending that changed no status at all (11-25-2025) is in
+        # Sent and nowhere in the status log.
+        self.assertNotIn('2025-11-25 02:04:20', [e['at'] for e in dg['status_log']])
+
+    def test_no_submission_log_no_sent_date(self):
+        # The change to Submitted is not put in its place.
+        a, dg = self._assess(CLAIM_65, sent_pairs=[])
+        self.assertEqual((a['sent_at'], a['sent_first_at'], a['sent_channel'], a['sent_payer'], a['sent_source']), ('', '', '', '', ''))
+        self.assertIs(a['no_submission_log'], True)
+        self.assertEqual((dg['sent_source'], dg['sent_first_at'], dg['sent_last_at']), ('', '', ''))
+        self.assertEqual((a['submitted_at'], a['submitted_first_at']), ('2026-02-06 13:22:34', '2025-10-29 12:41:44'), 'the Submitted column is as it was')
+        # A claim stored before this rule carries the status change in its
+        # sent fields: it is not shown as its sent date.
+        old = {'claim_id': '65', 'status': 'Insurance Accepted', 'logs_read_at': 'x', 'status_complete': True, **dg,
+               'sent_source': 'Claim Status', 'sent_last_at': '2026-02-06 13:22:34', 'sent_first_at': '2025-10-29 12:41:44'}
+        b = rules.assess(old, date(2026, 12, 16), TAT)
+        self.assertEqual((b['sent_at'], b['sent_first_at'], b['sent_source'], b['no_submission_log']), ('', '', '', True))
+        # Not read yet is not "no submission log".
+        self.assertIs(rules.assess({'claim_id': '9', 'status': 'Patient'}, date(2026, 12, 16), TAT)['no_submission_log'], False)
+        import dashboard
+        self.assertIn("r.no_submission_log ? '<span style=\"color:var(--text-muted)\">no submission log</span>'", dashboard.DASHBOARD_HTML)
+        self.assertNotIn('from the status log', dashboard.DASHBOARD_HTML)
+        self.assertIn("'no_submission_log'", open(os.path.join(ROOT, 'dashboard.py'), encoding='utf-8').read().split("'ch_accepted_first_at', 'sent_at'", 1)[1][:200])
+
+    def test_patient_keeps_two_business_days(self):
+        # Decided 2026-12-18: no other limit, no group of its own.
+        self.assertEqual(TAT['table'][rules.norm('Patient')]['limit'], 2)
+        self.assertEqual(TAT['table'][rules.norm('Patient')]['type'], 'business')
+        raw = json.load(open(os.path.join(ROOT, 'data', 'claim_tat.json'), encoding='utf-8'))
+        self.assertNotIn('patient', raw['open_questions'])
+        self.assertIn('2 business days', raw['decided']['patient'])
+        a = rules.assess({'claim_id': '7', 'status': 'Patient', 'logs_read_at': 'x', 'status_complete': True, 'last_change_at': '2026-12-09 10:00:00',
+                          'last_change_to': 'Patient', 'status_log': [{'ok': True}]}, date(2026, 12, 16), TAT)
+        self.assertTrue(a['overdue'])
 
 
 class Claims2And4And7(unittest.TestCase):
@@ -510,7 +557,7 @@ class TheLogsAreReadUnderTheRadioAskedFor(unittest.TestCase):
         sub = logs.read_log(ctx, 'Claim Submission')
         self.assertEqual((sub['found'], sub['rows'], sub['complete']), (False, [], False))
         item = reader.snapshot({'claim_id': '2', 'status': 'Insurance Accepted'}, {'Claim Status': logs.read_log(ctx, 'Claim Status'), 'Claim Submission': sub}, 'now')
-        self.assertEqual((item['submission_rows'], item['submission_log_found'], item['submission_complete'], item['sent_source']), (0, False, True, 'Claim Status'))
+        self.assertEqual((item['submission_rows'], item['submission_log_found'], item['submission_complete'], item['sent_source']), (0, False, True, ''))
 
     def test_rows_of_another_log_type_are_left_out(self):
         mixed = _log_rows('Claim Submission', CLAIM_65_SENT[:2]) + _log_rows('Claim Status', CLAIM_65[:3])
