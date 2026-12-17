@@ -42,7 +42,7 @@ COMMON = r"""
     // outward, never as far as the claim window (its F6 button) or the
     // claims list. Its body alone holds neither its pager nor its ✕.
     const foreign = el => !!el.querySelector('tr[ng-repeat*="lstClaimReport"]')
-        || Array.from(el.querySelectorAll('button, input[type="button"]')).some(b => /\(F6\)/.test(txt(b)));
+        || Array.from(el.querySelectorAll('button, input[type="button"], a')).some(b => /\(F6\)/.test(txt(b) || b.value || ''));
     const logsWindow = () => {
         const cands = Array.from(document.querySelectorAll(MODALISH)).filter(el => vis(el) && /log\s*type/i.test(el.innerText || '') && !foreign(el));
         cands.sort((a, b) => (a.innerText || '').length - (b.innerText || '').length);
@@ -223,7 +223,7 @@ OPEN_WINDOWS_JS = r"""() => {
     // times, and counting them made every claim look left open (first run
     // on eCW, 2026-12-16). The logs window holds "Log Type"; the claim
     // window holds the (F6) button.
-    const claim = Array.from(document.querySelectorAll('button, input[type="button"]')).some(b => vis(b) && /\(F6\)/.test(txt(b) || b.value || ''));
+    const claim = Array.from(document.querySelectorAll('button, input[type="button"], a')).some(b => vis(b) && (/\(F6\)/.test(txt(b) || b.value || '') || (txt(b) || b.value || '') === 'Billing Logs'));
     return {logs: !!logsWindow(), claim};
 }"""
 

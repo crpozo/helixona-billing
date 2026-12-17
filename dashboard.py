@@ -181,10 +181,22 @@ button{margin-top:14px;width:100%;padding:12px;border:0;border-radius:10px;backg
 </style></head><body>
 <form method="post" action="/pin" autocomplete="off">
 <h1>Helixona Billing</h1><p>Enter the PIN to continue</p>
-<input name="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="12" autofocus required aria-label="PIN">
+<input name="pin" id="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="12" autofocus required aria-label="PIN" enterkeyhint="go">
 <input type="hidden" name="next" value="{{ next }}">
 <button type="submit">Enter</button><div class="err">{{ error }}</div>
-</form></body></html>"""
+</form>
+<script>
+// Enter sends the PIN, whatever the keyboard or the browser makes of the
+// form on its own (2026-12-17: only the button did).
+document.getElementById('pin').addEventListener('keydown', function (ev) {
+  if (ev.key === 'Enter' || ev.keyCode === 13) {
+    ev.preventDefault();
+    var f = this.form;
+    if (!this.value) return;
+    if (f.requestSubmit) f.requestSubmit(); else f.submit();
+  }
+});
+</script></body></html>"""
 
 
 def _safe_next(target):
