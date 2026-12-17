@@ -5783,11 +5783,14 @@ def _payerstatus_data(fresh=False):
         row['marks'] = ' + '.join(it.get('marks') or [])
         for k in PAYERSTATUS_MONEY:
             row[k] = '' if it.get(k) is None else f"{int(it[k]) / 100:.2f}"
-        row['bot_note'] = it.get('note') or ''
-        row['note'] = it.get('note_edited') or it.get('note') or ''
+        # A "|" is where the portal broke a line of the payer's reason:
+        # shown as a space, also in the rows stored before 2026-12-18.
+        bar = lambda t: re.sub(r' *[|] *', ' ', str(t or ''))
+        row['bot_note'] = bar(it.get('note'))
+        row['note'] = it.get('note_edited') or bar(it.get('note'))
         row['edited'] = bool(it.get('note_edited'))
-        row['denied'] = it.get('denied') or []
-        row['denied_reasons'] = ' | '.join(f"{len(g.get('lines') or [])} line(s): {g.get('reason')}" for g in row['denied'])
+        row['denied'] = [{**g, 'reason': bar(g.get('reason'))} for g in it.get('denied') or []]
+        row['denied_reasons'] = '; '.join(f"{len(g.get('lines') or [])} line(s): {g.get('reason')}" for g in row['denied'])
         row['portal_rows'] = [{**r, **{k: ('' if r.get(k) is None else f"{int(r[k]) / 100:.2f}") for k in ('billed', 'paid', 'resp')},
                                'modified': mdy(r.get('modified'))} for r in it.get('portal_rows') or []]
         row['decision'] = row['decision'] or 'pending'

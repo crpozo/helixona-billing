@@ -103,8 +103,12 @@ class TheThreeClaimsOfTheProbe(unittest.TestCase):
         self.assertEqual(len(note), 4)
         self.assertEqual(note[0], '[B06 · Blue Shield · claim Y00000326901 · processed 09/29/2026]')
         self.assertEqual(note[1], 'Allowed $0.00 · Paid $0.00 · Deductible $0.00 · Copay $0.00 · Coinsurance $0.00 · Patient responsibility $1,322.50')
-        self.assertEqual(note[2], f'Denied: all 9 lines · 96365, J3490 ×2, J0612, 96375, J0640, J3475, J1955, 96368 · "{R_2524}"')
+        # The portal breaks the reason with "|": a space in the note.
+        said = 'BASIC OPTION BENEFITS ARE AVAILABLE ONLY FOR PREFERRED PROVIDERS. BECAUSE YOU ARE NOT A PREFERRED PROVIDER BENEFITS ARE NOT AVAILABLE.'
+        self.assertEqual(note[2], f'Denied: all 9 lines · 96365, J3490 ×2, J0612, 96375, J0640, J3475, J1955, 96368 · "{said}"')
         self.assertEqual(got['note'].count('BASIC OPTION'), 1)
+        self.assertNotIn('|', got['note'])
+        self.assertEqual(got['groups'][0]['reason'], said)
 
     def test_4886_two_claims_on_the_latest_date_the_adjusted_one(self):
         pick = rules.choose(ROWS_4886, date(2026, 4, 23))
@@ -447,6 +451,15 @@ class TheTab(unittest.TestCase):
             self.assertEqual(c.get('/api/payerstatus', environ_base=out).status_code, 200)
             self.assertEqual(c.post('/api/payerstatus/decision', json={'claim_id': '136', 'action': 'approve'}, environ_base=out).status_code, 403)
         self.assertEqual(self.t.items['claim#136']['decision'], 'pending')
+
+    def test_a_bar_in_a_reason_stored_before_is_shown_as_a_space(self):
+        it = self.t.items['claim#136']
+        it['note'] = it['note'].replace('INCLUDED WITH', 'INCLUDED|WITH')
+        it['denied'][0]['reason'] = 'A PREFERRED PROVIDER|BENEFITS ARE NOT AVAILABLE.'
+        r = next(x for x in self.c.get('/api/payerstatus?fresh=1', environ_base=self.here).get_json()['rows'] if x['claim_id'] == '136')
+        self.assertIn('INCLUDED WITH', r['note'])
+        self.assertEqual(r['denied'][0]['reason'], 'A PREFERRED PROVIDER BENEFITS ARE NOT AVAILABLE.')
+        self.assertNotIn('|', r['note'] + r['denied_reasons'])
 
     def test_the_csv(self):
         text = self.c.get('/api/payerstatus.csv', environ_base=self.here).get_data(as_text=True)

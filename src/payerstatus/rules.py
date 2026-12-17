@@ -150,7 +150,13 @@ def load(path=None):
 
 
 def _reason(text):
-    return re.sub(r'\s+', ' ', str(text or '')).strip()
+    """The payer's words for a denial, on one line. The portal's detail
+    breaks a long reason with "|" ("…NOT A PREFERRED PROVIDER|BENEFITS ARE
+    NOT AVAILABLE."): that is a line break, written here as a space."""
+    return re.sub(r'\s+', ' ', str(text or '').replace('|', ' ')).strip()
+
+
+unbar = _reason
 
 
 def group_denied(lines, notes):
