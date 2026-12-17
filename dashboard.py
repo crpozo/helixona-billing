@@ -394,6 +394,18 @@ BOT_ROUTING = {
         'label': 'Payer status inquiry (B06)',
         'novnc_port': 6089 if SQS_URL_CLAIMLOGS else 6085,
     },
+    # Reimbursement (B09, 2026-12): the payer's finalized claim against
+    # three rules — should fight or no fight — from what the B06 stored. No
+    # portal, no eCW; a person's word is recorded beside the bot's.
+    'reimbursement': {
+        'queue_url': SQS_URL_CLAIMLOGS or SQS_URL_PRIORITY,
+        'service': 'helixona-agent-claimlogs' if SQS_URL_CLAIMLOGS else 'helixona-agent-priority',
+        'runs_as': 'claimlogs' if SQS_URL_CLAIMLOGS else 'priority',
+        'name': 'Reimbursement',
+        'emoji': '⚖️',
+        'label': 'Expected reimbursement and variance (B09)',
+        'novnc_port': 6089 if SQS_URL_CLAIMLOGS else 6085,
+    },
 }
 
 
@@ -672,7 +684,7 @@ tr.processing-row{background:rgba(59,130,246,.10) !important;animation:rowPulse 
 /* One main-column panel per tab — the claims table on Intake and Follow-up,
    the checks table on Remittance — pinned so an extra panel can never again
    push the rail out of its column. */
-.main > #checks-section, .main > #post-section, .main > #bank-section, .main > #folders-section, .main > #denials-section, .main > #priority-section, .main > #encounters-section, .main > #submission-section, .main > #surveillance-section, .main > #payerstatus-section, .main > #reminders-section, .main > #claims-section-submissions{grid-column:1}
+.main > #checks-section, .main > #post-section, .main > #bank-section, .main > #folders-section, .main > #denials-section, .main > #priority-section, .main > #encounters-section, .main > #submission-section, .main > #surveillance-section, .main > #payerstatus-section, .main > #reimbursement-section, .main > #reminders-section, .main > #claims-section-submissions{grid-column:1}
 .ftree details{margin:2px 0 2px 14px;border-left:1px solid var(--bdr);padding-left:10px}
 .ftree > details{margin-left:0;border-left:none;padding-left:0}
 .ftree summary{cursor:pointer;padding:6px 4px;list-style:none;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -696,7 +708,7 @@ tr.processing-row{background:rgba(59,130,246,.10) !important;animation:rowPulse 
 .chk-tile-l{font-size:11px;color:var(--text-muted);margin-top:2px}
 .chk-tile.on{background:var(--card2)}
 .chk-tile-m{font-size:10px;color:var(--text-dim);margin-top:3px}
-#payerstatus-body td{vertical-align:top}
+#payerstatus-body td, #reimbursement-body td{vertical-align:top}
 .verdict-pill{display:inline-block;padding:3px 9px;border-radius:30px;font-size:10.5px;font-weight:600;white-space:nowrap;background:var(--card2)}
 .todo{font-size:11px;line-height:1.5;color:var(--text-secondary);max-width:280px}
 .todo strong{color:var(--text-primary)}
@@ -1119,6 +1131,7 @@ body[data-home] .shell > :not(.tb):not(.tabbar):not(#allbots-home){display:none 
       <div class="subtab" data-bot="claimlogs" onclick="setActiveBot('claimlogs')">📮 Submission · Submission monitor (B02)</div>
       <div class="subtab" data-bot="surveillance" onclick="setActiveBot('surveillance')">🛰️ Surveillance · Open claim surveillance (B04)</div>
       <div class="subtab" data-bot="payerstatus" onclick="setActiveBot('payerstatus')">🏦 Payer Status · Payer status inquiry (B06)</div>
+      <div class="subtab" data-bot="reimbursement" onclick="setActiveBot('reimbursement')">⚖️ Reimbursement · Expected reimbursement and variance (B09)</div>
     </div>
       <button class="tabbar-btn sq" id="tab-add" type="button" aria-label="Open a bot" title="Open a bot" onclick="toggleAllBots()">+</button>
       <button class="tabbar-btn sq" id="tab-more" type="button" aria-haspopup="true" aria-expanded="false" aria-label="More open tabs" title="More open tabs" onclick="toggleTabMore()" hidden>⋯</button>
@@ -1264,6 +1277,29 @@ body[data-home] .shell > :not(.tb):not(.tabbar):not(#allbots-home){display:none 
           </table>
         </div>
         <div class="foot-note">Draft only · Nothing is sent <strong>automatically</strong> <span id="reminders-count" style="font-style:normal;margin-left:10px"></span></div>
+      </div>
+
+      <!-- REIMBURSEMENT (B09) — the payer's finalized claim against three rules -->
+      <div class="claims-section" id="reimbursement-section" hidden>
+        <div class="section-title">
+          ⚖️ Should fight or no fight
+          <span id="reimbursement-meta" style="font-size:11px;color:var(--text-muted);margin-left:8px;font-weight:500"></span>
+          <a class="btn" id="reimbursement-csv" href="/api/reimbursement.csv" style="margin-left:auto">⬇ CSV</a>
+          <button class="btn btn-refresh" onclick="loadReimbursement(true)">↻ Refresh</button>
+        </div>
+        <div id="reimbursement-run" style="font-size:12px;color:var(--text-muted);margin:8px 14px 0;line-height:1.7"></div>
+        <div class="chk-tiles" id="reimbursement-tiles"></div>
+        <div class="tbl-tools" style="margin:0 6px 10px">
+          <input type="search" id="reimbursement-search" placeholder="Search claim #, payer claim, flag, code or result…" oninput="renderReimbursement()" aria-label="Search the checks">
+          <span class="tbl-count" id="reimbursement-count" style="margin-left:4px"></span>
+        </div>
+        <div class="claims-table-wrap">
+          <table>
+            <thead><tr id="reimbursement-head"></tr></thead>
+            <tbody id="reimbursement-body"><tr><td colspan="8" class="empty-state">Nothing checked yet. Use <strong>Run &amp; log → B09 · Check these claims</strong> with claims the Payer Status tab has already looked up. Nothing is read from the portal or eCW.</td></tr></tbody>
+          </table>
+        </div>
+        <div class="foot-note">Read-only · The bot <strong>flags</strong>, people fight · <strong>"Should fight" and "No fight" only record a person's decision</strong> — nothing is written in eCW or in the portal · Amounts and codes; no patient data</div>
       </div>
 
       <!-- PAYER STATUS (B06) — what the payer's portal says, and a proposal a person decides on -->
@@ -1540,6 +1576,9 @@ body[data-home] .shell > :not(.tb):not(.tabbar):not(#allbots-home){display:none 
               <optgroup label="🧾 Remittance · EOB Bot" data-bot="eob">
                 <option value="check_reconcile" data-bot="eob">✅ Reconcile checks: copies · Blue Shield · eCW</option>
                 <option value="check_test_one" data-bot="eob">🧪 Test of 1: one Blue Shield check vs SharePoint vs eCW</option>
+              </optgroup>
+              <optgroup label="⚖️ Reimbursement · B09" data-bot="reimbursement">
+                <option value="reimbursement_review" data-bot="reimbursement">⚖️ Check claims against the reimbursement rules (no portal, reads only)</option>
               </optgroup>
               <optgroup label="🏦 Payer Status · B06" data-bot="payerstatus">
                 <option value="payer_status_review" data-bot="payerstatus">🏦 Look up claims in Blue Shield's portal and propose (reads only)</option>
@@ -1850,6 +1889,11 @@ window.scrollToEl = function(sel){
                 send: false,
                 test_to: ""
             }, null, 2),
+            reimbursement_review: JSON.stringify({
+                claims: ["136", "2524", "4886"],
+                named_only: true,
+                note: "B09, phase B09A. Reads only, and only what the B06 stored: no portal, no eCW, no browser. Each claim is checked against three rules (allowed at least 50 % of billed; vitamin C not denied; no administration code denied) and stored in the Reimbursement tab as SHOULD_FIGHT, NO_FIGHT, FULL_DENIAL or without data. Without claims and named_only: every Blue Shield claim the B06 found FINALIZED and that has not been checked yet. redo:true checks them all again (after data/reimbursement.json changes)."
+            }, null, 2),
             reimbursement_check: JSON.stringify({
                 claims: ["136", "2524", "4886"],
                 note: "B09 phase 0. Reads only, and only the B06's own table: no portal, no eCW, no browser, nothing written. For each claim: billed, allowed, paid and their shares; the J3490 lines; the administration codes; each rule's result and the claim's. Answers: log lines that start with B09-CHECK."
@@ -2030,6 +2074,18 @@ window.scrollToEl = function(sel){
              confirm: 'This looks up as many as 50 claims in Blue Shield’s portal: about 20 minutes, during which this bot does nothing else and the other bots wait for the portal. Nothing is changed. Continue?',
              payload: {}},
         ];
+        ACTIONS.reimbursement = [
+            {icon: '🔎', title: 'B09 · Check these claims', task: 'reimbursement_review',
+             desc: 'Checks the claims you name against the three reimbursement rules, from what the Payer Status tab already read of them, and stores the result here. A few seconds. No portal, no eCW; a claim the B06 has not looked up shows as “no data”.',
+             payload: {named_only: true},
+             input: {key: 'claims', list: true, placeholder: 'Claim numbers: 136, 2524, 4886'}},
+            {icon: '🌙', title: 'Batch: every finalized Blue Shield claim not checked yet', task: 'reimbursement_review',
+             desc: 'Takes every Blue Shield claim the B06 found FINALIZED in the portal and that has no check yet — or whose payer claim changed — and checks it. A few seconds. No portal, no eCW.',
+             payload: {}},
+            {icon: '♻️', title: 'Check everything again (after the lists change)', task: 'reimbursement_review',
+             desc: 'The same batch over every finalized claim, also the ones already checked. For after data/reimbursement.json changes (vitamin C amounts, administration codes, the threshold). A person’s decision stays where the bot’s result did not change.',
+             payload: {redo: true}},
+        ];
         ACTIONS.payerstatus.push(
             {icon: '🧮', title: 'B09 check · reimbursement rules on these claims', task: 'reimbursement_check',
              desc: 'Phase 0 of the B09. Works out the three reimbursement rules on what the B06 already stored for the claims you name — no portal, no eCW, nothing written. A few seconds. The answers are in the log, on lines that start with B09-CHECK.',
@@ -2196,7 +2252,7 @@ window.scrollToEl = function(sel){
         // bot; the bar holds only the ones that are open. Closing a tab takes
         // it off the bar and nothing else: the bot is not stopped or changed.
         const TAB_GROUPS = [['Claims', ['submissions', 'resubmissions', 'denials', 'priority', 'claimlogs', 'surveillance', 'payerstatus']],
-            ['Payments', ['eob', 'posting']], ['Patients', ['reminders']], ['Encounters', ['encounters']]];
+            ['Payments', ['eob', 'posting', 'reimbursement']], ['Patients', ['reminders']], ['Encounters', ['encounters']]];
         const TABS_KEY = 'hx_tabs', TABS_DEFAULT = ['submissions', 'denials', 'claimlogs'];
         const allBots = () => { const seen = TAB_GROUPS.flatMap(g => g[1]).filter(b => b in BOT_NOVNC); return seen.concat(Object.keys(BOT_NOVNC).filter(b => !seen.includes(b))); };
         const botGroups = () => { const rest = Object.keys(BOT_NOVNC).filter(b => !TAB_GROUPS.some(g => g[1].includes(b)));
@@ -2387,6 +2443,7 @@ window.scrollToEl = function(sel){
             encounters: '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/><path d="M10 12h5M10 16h5"/>',
             claimlogs: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
             surveillance: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/><path d="M11 8v3l2 1.5"/>',
+            reimbursement: '<path d="M12 4v16"/><path d="M5 7h14"/><path d="M5 7l-3 7a3.5 3.5 0 0 0 6 0z"/><path d="M19 7l-3 7a3.5 3.5 0 0 0 6 0z"/><path d="M8 20h8"/>',
             payerstatus: '<path d="M3 10l9-6 9 6"/><path d="M5 10v8M10 10v8M14 10v8M19 10v8"/><path d="M3 20h18"/>',
         };
         // [title, subtitle, quiet action (index into ACTIONS), main action]. Only
@@ -2403,6 +2460,7 @@ window.scrollToEl = function(sel){
             encounters: ['Encounters to claims', 'eCW · Locked notes that have no claim yet', null, 0],
             claimlogs: ['Submission monitor', 'eCW · How long each claim has been in its status, against its TAT', null, null],
             surveillance: ['Open claim surveillance', 'eCW · Open claims never followed up, or not in time', null, null],
+            reimbursement: ['Reimbursement', 'Blue Shield · The payer’s finalized claim against three rules: should fight or no fight', null, null],
             payerstatus: ['Payer status', 'Blue Shield · What the payer says of each overdue claim, and a proposal to approve', null, null],
         };
         const PAGE_LABELS = { 'Find new checks and draft': 'Find checks & draft', 'Dry run: 1 payment in eCW': 'Dry run on 1 payment',
@@ -2524,7 +2582,7 @@ window.scrollToEl = function(sel){
             if (firstVisible) { sel.value = firstVisible.value; updateTaskTemplate(); }
             renderActions(bot);
             const df = document.getElementById('date-filter');
-            if (df) df.hidden = (bot === 'eob' || bot === 'denials' || bot === 'priority' || bot === 'reminders' || bot === 'posting' || bot === 'encounters' || bot === 'claimlogs' || bot === 'surveillance' || bot === 'payerstatus');
+            if (df) df.hidden = (bot === 'eob' || bot === 'denials' || bot === 'priority' || bot === 'reminders' || bot === 'posting' || bot === 'encounters' || bot === 'claimlogs' || bot === 'surveillance' || bot === 'payerstatus' || bot === 'reimbursement');
             const numLabel = document.getElementById('hero-num-label');
             if (numLabel) { numLabel.hidden = false; numLabel.textContent = bot === 'eob' ? ' need attention,' : ' claims to send'; }
             const heroOf = document.getElementById('hero-of');
@@ -2545,7 +2603,7 @@ window.scrollToEl = function(sel){
             const chkSec = document.getElementById('checks-section');
             if (chkSec) chkSec.hidden = (bot !== 'eob');
             const claimsSec = document.getElementById('claims-section-submissions');
-            if (claimsSec) claimsSec.hidden = (bot === 'eob' || bot === 'denials' || bot === 'priority' || bot === 'reminders' || bot === 'posting' || bot === 'encounters' || bot === 'claimlogs' || bot === 'surveillance' || bot === 'payerstatus');
+            if (claimsSec) claimsSec.hidden = (bot === 'eob' || bot === 'denials' || bot === 'priority' || bot === 'reminders' || bot === 'posting' || bot === 'encounters' || bot === 'claimlogs' || bot === 'surveillance' || bot === 'payerstatus' || bot === 'reimbursement');
             if (bot === 'eob' && typeof loadChecks === 'function') loadChecks();
             // Denials: eCW's denied claims with the SOP's answer, one panel.
             const denSec = document.getElementById('denials-section');
@@ -2593,6 +2651,17 @@ window.scrollToEl = function(sel){
                 if (remLabel) remLabel.textContent = 'waiting for their deposit';
                 if (typeof loadPostQueue === 'function') loadPostQueue();
                 if (typeof loadBank === 'function') loadBank();
+            }
+            // Reimbursement (B09): should fight or no fight.
+            const reimbSec = document.getElementById('reimbursement-section');
+            if (reimbSec) reimbSec.hidden = (bot !== 'reimbursement');
+            if (bot === 'reimbursement') {
+                if (numLabel) numLabel.textContent = ' claims to fight,';
+                if (heroOf) heroOf.hidden = false;
+                if (denom) denom.textContent = 'claims checked';
+                if (pctLabel) pctLabel.textContent = 'looked at by a person';
+                if (remLabel) remLabel.textContent = 'without data';
+                if (typeof loadReimbursement === 'function') loadReimbursement();
             }
             // Payer Status (B06): what the portal says and what the bot proposes.
             const payerSec = document.getElementById('payerstatus-section');
@@ -2830,7 +2899,7 @@ window.scrollToEl = function(sel){
             const isResub = c => /resub/i.test(c.submission_type || '');
             if (window.activeBot === 'resubmissions') return claims.filter(isResub);
             if (window.activeBot === 'submissions') return claims.filter(c => !isResub(c));
-            if (window.activeBot === 'eob' || window.activeBot === 'denials' || window.activeBot === 'priority' || window.activeBot === 'reminders' || window.activeBot === 'posting' || window.activeBot === 'encounters' || window.activeBot === 'claimlogs' || window.activeBot === 'surveillance' || window.activeBot === 'payerstatus') return [];  // those tabs show their own tables
+            if (window.activeBot === 'eob' || window.activeBot === 'denials' || window.activeBot === 'priority' || window.activeBot === 'reminders' || window.activeBot === 'posting' || window.activeBot === 'encounters' || window.activeBot === 'claimlogs' || window.activeBot === 'surveillance' || window.activeBot === 'payerstatus' || window.activeBot === 'reimbursement') return [];  // those tabs show their own tables
             return claims;
         }
 
@@ -3668,6 +3737,136 @@ window.scrollToEl = function(sel){
             } catch (e) { console.warn('surveillance', e); }
         }
 
+        // ── Reimbursement (B09) ──
+        // The bot's result and, beside it, a person's. The two buttons record
+        // the person's word and nothing else.
+        const REIMB_COLS = [['claim_id', 'Claim', 'num'], ['dos', 'DOS · eCW status'], ['processed', 'Payer claim'], ['pct_allowed', 'Amounts', 'num'], ['rules', 'Rules'], ['lines', 'J3490 · administration'], ['result', 'Bot'], ['human', 'Person']];
+        const REIMB_OUT = { SHOULD_FIGHT: ['should fight', 'var(--bad)'], NO_FIGHT: ['no fight', 'var(--ok, var(--accent))'], FULL_DENIAL: ['full denial → B06', 'var(--warning)'],
+            NO_PAYER_DATA: ['no data', 'var(--text-muted)'], NOT_FINALIZED: ['not finalized', 'var(--text-muted)'], READ_INCOMPLETE: ['not read whole', 'var(--warning)'],
+            IN_NETWORK_SKIPPED: ['in network', 'var(--text-muted)'], CIGNA_SKIPPED: ['Cigna', 'var(--text-muted)'], OTHER_PAYER_SKIPPED: ['other payer', 'var(--text-muted)'] };
+        const REIMB_FLAG = { FLAG_UNDER_50: 'under the threshold', FLAG_VITC_DENIED: 'vitamin C denied', FLAG_ADMIN_DENIED: 'administration denied' };
+        window._reimbTile = 'should_fight'; window._reimbSort = null;
+        function setReimbTile(f) { window._reimbTile = (window._reimbTile === f ? 'all' : f); renderReimbursement(); }
+        function sortReimbursement(key) { const cur = window._reimbSort || {}; window._reimbSort = { key, dir: cur.key === key ? -cur.dir : 1 }; renderReimbursement(); }
+        function renderReimbursement() {
+            const data = window._reimbursement;
+            if (!data) return;
+            const nf = n => Number(n || 0).toLocaleString('en-US');
+            const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[ch]));
+            const money = v => (v === '' || v == null) ? '—' : '$' + Number(v).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+            const share = v => (v === '' || v == null) ? '—' : Number(v).toFixed(1) + ' %';
+            const sm = data.summary || {}, rows = data.rows || [], run = data.last_run || {};
+            const meta = document.getElementById('reimbursement-meta');
+            if (meta) meta.textContent = rows.length ? `${nf(sm.checked)} claim(s) checked · ${esc(data.basis || 'allowed')} at least ${Math.round((data.threshold || 0.5) * 100)} % of billed · from what Payer Status read` : '';
+            if (window.activeBot === 'reimbursement') {
+                const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+                const judged = (sm.should_fight || 0) + (sm.no_fight || 0);
+                set('hero-submitted', nf(sm.should_fight)); set('hero-total', nf(sm.checked));
+                set('hero-pct', judged ? Math.round((sm.decided || 0) / judged * 100) + '%' : '—'); set('hero-remaining', nf(sm.no_data));
+                const fill = document.getElementById('hero-progress-fill');
+                if (fill) fill.style.width = (judged ? Math.round((sm.decided || 0) / judged * 100) : 0) + '%';
+            }
+            const runEl = document.getElementById('reimbursement-run');
+            if (runEl) {
+                const steps = run.steps || {}, order = run.order || [];
+                runEl.innerHTML = order.length ? `<strong>Last run</strong> ${esc(run.started_at || '')} · ` + order.map(k => `<strong>${esc(k)}:</strong> ${esc(steps[k])}`).join(' · ') : '';
+            }
+            const tileOf = {all: r => true, should_fight: r => r.verdict === 'SHOULD_FIGHT', no_fight: r => r.verdict === 'NO_FIGHT', full_denial: r => r.result === 'FULL_DENIAL' && !r.human,
+                no_data: r => r.pile === 'no_data', other_payer: r => r.pile === 'other_payer', to_look: r => (r.result === 'SHOULD_FIGHT' || r.result === 'NO_FIGHT') && !r.human,
+                disagree: r => !!r.human && r.human !== r.result};
+            const f = window._reimbTile;
+            const tiles = document.getElementById('reimbursement-tiles');
+            if (tiles) {
+                const tile = (label, n, key, color, meaning) => `<div class="chk-tile${f === key ? ' on' : ''}" data-reimb="${esc(key)}" style="border-color:${f === key ? color : 'var(--bdr)'}"><div class="chk-tile-n" style="color:${color}">${nf(n)}</div><div class="chk-tile-l">${esc(label)}</div>${meaning ? `<div class="chk-tile-m">${esc(meaning)}</div>` : ''}</div>`;
+                tiles.innerHTML = rows.length ? [
+                    tile('should fight', sm.should_fight, 'should_fight', 'var(--bad)', 'a rule failed, or a person said so'),
+                    tile('no fight', sm.no_fight, 'no_fight', 'var(--ok, var(--accent))', 'the three rules pass'),
+                    tile('full denial', sm.full_denial, 'full_denial', 'var(--warning)', 'nothing allowed → Payer Status'),
+                    tile('no data', sm.no_data, 'no_data', 'var(--text-muted)', 'not read, or not finalized'),
+                    tile('other payer', sm.other_payer, 'other_payer', 'var(--text-muted)', 'not in this phase'),
+                    tile('not looked at yet', sm.to_look, 'to_look', 'var(--info, var(--accent))', 'no person’s decision'),
+                    tile('person disagreed', sm.disagree, 'disagree', 'var(--text-secondary)', ''),
+                    tile('all checked', sm.checked, 'all', 'var(--text-secondary)', ''),
+                ].join('') : '';
+                tiles.querySelectorAll('.chk-tile').forEach(el => el.addEventListener('click', () => setReimbTile(el.dataset.reimb)));
+            }
+            const csv = document.getElementById('reimbursement-csv');
+            if (csv) { const pile = ['should_fight', 'no_fight', 'full_denial', 'no_data', 'other_payer'].includes(f) ? f : ''; csv.href = '/api/reimbursement.csv' + (pile ? '?show=' + pile : ''); }
+            const sort = window._reimbSort;
+            const head = document.getElementById('reimbursement-head');
+            if (head) head.innerHTML = REIMB_COLS.map(([k, label, cls]) => ['rules', 'lines'].includes(k) ? `<th>${label}</th>`
+                : `<th class="sortable${cls ? ' ' + cls : ''}" onclick="sortReimbursement('${k}')" title="Sort by this column">${label}<span class="arr">${sort && sort.key === k ? (sort.dir > 0 ? '▲' : '▼') : ''}</span></th>`).join('');
+            const box = document.getElementById('reimbursement-search');
+            const q = (box ? box.value : '').trim().toLowerCase();
+            let shown = rows.filter(tileOf[f] || tileOf.all);
+            if (q) shown = shown.filter(r => [r.claim_id, r.payer_claim, r.payer, r.ecw_status, r.result, r.human, (r.flags || []).join(' '), (r.j3490 || []).map(j => j.is).join(' '), (r.admin || []).map(a => a.code).join(' ')].join(' ').toLowerCase().includes(q));
+            if (sort) {
+                const numeric = ['claim_id', 'pct_allowed'].includes(sort.key);
+                const dated = ['dos', 'processed'].includes(sort.key);
+                const day = v => { const t = String(v || ''); return t.includes('/') ? t.slice(6) + t.slice(0, 2) + t.slice(3, 5) : t; };
+                const val = r => { const v = r[sort.key]; return numeric ? (v === '' || v == null ? null : Number(v)) : dated ? day(v) : String(v || '').toLowerCase(); };
+                shown = shown.slice().sort((a, b) => { const x = val(a), y = val(b);
+                    if (x == null || x === '') return (y == null || y === '') ? 0 : 1;
+                    if (y == null || y === '') return -1;
+                    return (x < y ? -1 : x > y ? 1 : 0) * sort.dir; });
+            }
+            const count = document.getElementById('reimbursement-count');
+            if (count) count.textContent = rows.length ? `${nf(shown.length)} claim(s)` : '';
+            const body = document.getElementById('reimbursement-body');
+            if (!body) return;
+            if (!shown.length) {
+                body.innerHTML = `<tr><td colspan="8" class="empty-state">${rows.length ? 'No claim under this tile.' : 'Nothing checked yet. Use <strong>Run &amp; log → B09 · Check these claims</strong> with claims the Payer Status tab has already looked up.'}</td></tr>`;
+                return;
+            }
+            const sub = t => t ? `<div style="font-size:11px;color:var(--text-muted)">${t}</div>` : '';
+            const pill = (text, color) => `<span class="verdict-pill" style="color:${color};font-weight:700">${esc(text)}</span>`;
+            const mark = ok => ok == null ? '<span style="color:var(--text-muted)">—</span>' : ok ? '<span style="color:var(--ok, var(--accent))">✓</span>' : '<span style="color:var(--bad);font-weight:700">✗</span>';
+            const rulesCell = r => !r.rule1 ? '<span style="color:var(--text-muted)">not applied</span>' : [
+                `<div>${mark(r.rule1.pass)} ${esc(r.rule1.basis)} ${share(r.rule1.pct)} of billed${sub('needs ' + share(r.rule1.needs))}</div>`,
+                `<div style="margin-top:4px">${mark(r.rule2.pass)} vitamin C ${r.rule2.vitamin_c_lines ? (r.rule2.pass ? 'not denied' : 'denied') : '<span style="color:var(--text-muted)">— none recognised</span>'}</div>`,
+                `<div style="margin-top:4px">${mark(r.rule3.pass)} administration ${(r.rule3.present || []).length ? (r.rule3.pass ? 'not denied' : 'denied: ' + esc(r.rule3.denied.join(', '))) : '<span style="color:var(--text-muted)">— none on the claim</span>'}</div>`].join('');
+            const linesCell = r => { const js = (r.j3490 || []).map(j => `<div>${j.denied ? '<span style="color:var(--bad)">✗</span>' : ''} <strong>${esc(j.is === 'J3490_UNKNOWN_AMOUNT' ? 'J3490 · amount not in the list' : j.is)}</strong> · ${money(j.billed)} → ${money(j.allowed)} <span style="color:var(--text-muted)">(${share(j.pct_allowed)})</span></div>`).join('');
+                const ad = (r.admin || []).length ? `<div style="margin-top:6px;font-size:11px;color:var(--text-muted)">admin: ${(r.admin || []).map(a => a.denied ? '<span style="color:var(--bad);font-weight:700">' + esc(a.code) + ' ✗</span>' : esc(a.code)).join(', ')}</div>` : '';
+                const nw = (r.not_worth || []).length ? sub('denied, not worth a fight: ' + esc(r.not_worth.map(n => n.is).join(', '))) : '';
+                return (js || ad) ? js + ad + nw : '—'; };
+            const humanCell = r => {
+                const can = ['SHOULD_FIGHT', 'NO_FIGHT', 'FULL_DENIAL'].includes(r.result);
+                const btn = (act, label) => `<button class="btn btn-refresh" style="margin:4px 4px 0 0;white-space:nowrap" data-reimb-act="${act}" data-claim="${esc(r.claim_id)}">${label}</button>`;
+                const state = r.human ? pill(r.human === 'SHOULD_FIGHT' ? 'should fight' : 'no fight', r.human === 'SHOULD_FIGHT' ? 'var(--bad)' : 'var(--ok, var(--accent))') : '';
+                return state + (r.human ? sub(esc(r.decided_by || '') + ' · ' + esc(r.decided_at || '')) + (r.human !== r.result && r.result !== 'FULL_DENIAL' ? sub('the bot said otherwise') : '') : '')
+                    + (can ? `<div>${r.human ? btn('clear', 'Clear') : btn('should_fight', 'Should fight') + btn('no_fight', 'No fight')}</div>` : '') + (r.human ? sub('recorded only') : ''); };
+            body.innerHTML = shown.map(r => { const o = REIMB_OUT[r.result] || [String(r.result || '').toLowerCase(), 'var(--text-muted)']; return `
+                <tr>
+                  <td class="num"><strong>${esc(r.claim_id)}</strong>${sub('checked ' + esc(String(r.checked_at || '').slice(0, 10)))}</td>
+                  <td>${esc(r.dos || '—')}${sub(esc(r.ecw_status || ''))}${sub(r.payment_in_ecw ? 'payment posted in eCW' : (r.payer_claim ? 'not posted in eCW yet' : ''))}</td>
+                  <td>${r.payer_claim ? '<strong>' + esc(r.payer_claim) + '</strong>' + (r.marks ? ' (' + esc(r.marks) + ')' : '') : '—'}${sub(r.payer_claim ? esc(r.payer_status) + ' ' + esc(r.processed) : esc(r.payer || ''))}</td>
+                  <td class="num" style="white-space:nowrap">${r.billed === '' ? '—' : 'allowed <strong>' + share(r.pct_allowed) + '</strong>' + sub('billed ' + money(r.billed)) + sub('allowed ' + money(r.allowed)) + sub('paid ' + money(r.paid) + ' · ' + share(r.pct_paid))}</td>
+                  <td style="white-space:nowrap">${rulesCell(r)}</td>
+                  <td>${linesCell(r)}</td>
+                  <td style="max-width:260px">${pill(o[0], o[1])}${(r.flags || []).map(fl => sub(esc(REIMB_FLAG[fl] || fl))).join('')}${sub(esc(r.why || ''))}${(r.data || []).includes('J3490_UNKNOWN_AMOUNT') ? sub('a J3490 of an amount not in the list — a datum, not an alert') : ''}</td>
+                  <td>${humanCell(r)}</td>
+                </tr>`; }).join('');
+            body.querySelectorAll('[data-reimb-act]').forEach(el => el.addEventListener('click', () => reimbAct(el.dataset.reimbAct, el.dataset.claim)));
+        }
+        async function reimbAct(act, claim) {
+            try {
+                const res = await fetch('/api/reimbursement/decision', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({claim_id: claim, action: act})});
+                if (res.status === 401) { location.href = '/pin'; return; }
+                const out = await res.json();
+                if (out.error) { alert(out.error); return; }
+                await loadReimbursement(true);
+            } catch (e) { alert('The decision was not saved: ' + e); }
+        }
+        async function loadReimbursement(fresh) {
+            try {
+                const res = await fetch('/api/reimbursement' + (fresh ? '?fresh=1' : ''));
+                const data = await res.json();
+                if (data.error) { console.warn('reimbursement', data.error); return; }
+                window._reimbursement = data;
+                renderReimbursement();
+            } catch (e) { console.warn('reimbursement', e); }
+        }
+
         // ── Payer Status (B06) ──
         // Phase A: Approve, Reject and Edit note record a person's decision in
         // the bot's own table. None of them writes in eCW.
@@ -4197,7 +4396,7 @@ window.scrollToEl = function(sel){
         }
 
         async function loadCounts() {
-            if (window.activeBot === 'eob' || window.activeBot === 'denials' || window.activeBot === 'priority' || window.activeBot === 'reminders' || window.activeBot === 'posting' || window.activeBot === 'encounters' || window.activeBot === 'claimlogs' || window.activeBot === 'surveillance' || window.activeBot === 'payerstatus') return;   // those tabs write their own headline
+            if (window.activeBot === 'eob' || window.activeBot === 'denials' || window.activeBot === 'priority' || window.activeBot === 'reminders' || window.activeBot === 'posting' || window.activeBot === 'encounters' || window.activeBot === 'claimlogs' || window.activeBot === 'surveillance' || window.activeBot === 'payerstatus' || window.activeBot === 'reimbursement') return;   // those tabs write their own headline
             // With a date filter on, the headline is computed from the cached
             // claims with the SAME state definition the server uses
             // (PIPELINE_STAGES.submitted) — one definition, two callers.
@@ -4313,7 +4512,7 @@ window.scrollToEl = function(sel){
         }
 
         function renderStats(claims) {
-            if (window.activeBot === 'eob' || window.activeBot === 'denials' || window.activeBot === 'priority' || window.activeBot === 'reminders' || window.activeBot === 'posting' || window.activeBot === 'encounters' || window.activeBot === 'claimlogs' || window.activeBot === 'surveillance' || window.activeBot === 'payerstatus') return;   // those tabs write their own headline
+            if (window.activeBot === 'eob' || window.activeBot === 'denials' || window.activeBot === 'priority' || window.activeBot === 'reminders' || window.activeBot === 'posting' || window.activeBot === 'encounters' || window.activeBot === 'claimlogs' || window.activeBot === 'surveillance' || window.activeBot === 'payerstatus' || window.activeBot === 'reimbursement') return;   // those tabs write their own headline
             const live = claims.filter(c => !isSent(c));
             window._archivedCount = live.filter(isArchived).length;
             const pending = live.filter(c => !isArchived(c));
@@ -4866,6 +5065,7 @@ window.scrollToEl = function(sel){
         setInterval(() => { if (window.activeBot === 'encounters') loadEncounters(); }, 15000);
         setInterval(() => { if (window.activeBot === 'claimlogs') loadSubmission(); }, 60000);
         setInterval(() => { if (window.activeBot === 'surveillance') loadSurveillance(); }, 60000);
+        setInterval(() => { if (window.activeBot === 'reimbursement') loadReimbursement(); }, 60000);
         setInterval(() => { if (window.activeBot === 'payerstatus' && !document.querySelector('#payerstatus-body textarea')) loadPayerStatus(); }, 60000);
         setInterval(() => { if (window.activeBot === 'reminders') loadReminders(); }, 15000);
         setInterval(() => { if (window.activeBot === 'eob') loadFolders(); }, 60000);
@@ -4989,7 +5189,7 @@ window.scrollToEl = function(sel){
         // away, so each tab carries a dot (amber = running, green = finished,
         // red = finished with errors), the Run panel says it in one line, and
         // a small notice appears when a run ends and closes by itself.
-        const TASK_NAMES = { reimbursement_check: 'B09 check', payer_status_review: 'Payer status', payer_status_probe: 'B06 probe', surveillance_probe: 'B04 probe', claim_logs_sync: 'Claim logs', submission_probe: 'B02 probe', encounter_claims: 'Encounters to claims', b10_daily: 'Daily run', eob_post: 'Payment entry', check_reconcile: 'Check reconciliation',
+        const TASK_NAMES = { reimbursement_review: 'Reimbursement', reimbursement_check: 'B09 check', payer_status_review: 'Payer status', payer_status_probe: 'B06 probe', surveillance_probe: 'B04 probe', claim_logs_sync: 'Claim logs', submission_probe: 'B02 probe', encounter_claims: 'Encounters to claims', b10_daily: 'Daily run', eob_post: 'Payment entry', check_reconcile: 'Check reconciliation',
             check_test_one: 'Test of one check', claim_denials: 'Denials review', claim_priority: 'Prioritization',
             patient_check_reminders: 'Reminders', bs_missing_docs: 'Get documentation', blueshield_submissions: 'Upload to Blue Shield',
             ecw_status_update: 'eCW status update' };
@@ -5070,6 +5270,7 @@ window.scrollToEl = function(sel){
                     if (bot === 'claimlogs' && typeof loadSubmission === 'function') loadSubmission(true);
                     if (bot === 'surveillance' && typeof loadSurveillance === 'function') loadSurveillance(true);
                     if (bot === 'payerstatus' && typeof loadPayerStatus === 'function') loadPayerStatus(true);
+                    if (bot === 'reimbursement' && typeof loadReimbursement === 'function') loadReimbursement(true);
                 }
             }
             runPrev = runNow;
@@ -5346,7 +5547,7 @@ def api_run_status():
         # A tab whose tasks run on another bot shows that bot's run — when
         # the run is one of its own tasks.
         host = routing.get('runs_as', bot)
-        mine = ('payer_status_review', 'reimbursement_check') if bot == 'payerstatus' else ('claim_logs_sync', 'surveillance_probe', 'submission_probe', 'payer_status_probe')
+        mine = ('reimbursement_review', 'reimbursement_check') if bot == 'reimbursement' else ('payer_status_review',) if bot == 'payerstatus' else ('claim_logs_sync', 'surveillance_probe', 'submission_probe', 'payer_status_probe')
         if host != bot and (bots.get(host) or {}).get('task') in mine:
             bots[bot] = bots[host]
     return jsonify({'bots': bots})
@@ -5750,6 +5951,121 @@ def api_surveillance_csv():
         return Response(buf.getvalue(), mimetype='text/csv', headers={'Content-Disposition': f'attachment; filename="{name}"'})
     except Exception as e:
         return jsonify({'error': str(e)})
+
+
+_reimbursement_cache = {'at': 0.0, 'data': None}
+REIMBURSEMENT_COLS = ['claim_id', 'payer', 'ecw_status', 'payment_in_ecw', 'dos', 'payer_claim', 'payer_status', 'processed', 'marks', 'billed', 'allowed', 'paid',
+                      'pct_allowed', 'pct_paid', 'result', 'flags', 'why', 'rule1_pass', 'rule2_pass', 'rule3_pass', 'vitamin_c', 'j3490_lines', 'admin_present',
+                      'admin_denied', 'data', 'human', 'decided_by', 'decided_at', 'verdict', 'checked_at']
+
+
+def _reimbursement_data(fresh=False):
+    """The Reimbursement tab (B09): every check in helixona-reimbursement,
+    the claims to fight first. Amounts leave here in dollars. No patient's
+    name: the table has none."""
+    import time as _t
+    from src.reimbursement import rules as _rb
+    from src.reimbursement.run import TABLE, load_checks
+    if not fresh and _reimbursement_cache['data'] is not None and _t.time() - _reimbursement_cache['at'] < 30:
+        return _reimbursement_cache['data']
+    cfg = _rb.load()
+    try:
+        table = dynamodb.Table(TABLE)
+        checks = load_checks(table)
+        run = {k: v for k, v in (table.get_item(Key={'item_id': '_run'}).get('Item') or {}).items() if k != 'item_id'}
+    except Exception as e:
+        if 'ResourceNotFound' not in str(type(e).__name__) + str(e):
+            raise
+        checks, run = {}, {}           # the table is made by the first run
+    usd = lambda v: '' if v is None else f"{int(v) / 100:.2f}"
+    mdy = lambda v: (lambda m: f'{m.group(2)}/{m.group(3)}/{m.group(1)}' if m else str(v or ''))(re.match(r'^(\d{4})-(\d{2})-(\d{2})$', str(v or '')))
+    rows = []
+    for cid, it in checks.items():
+        it = json.loads(json.dumps(it, default=lambda v: int(v) if v == int(v) else float(v)))
+        row = {k: it.get(k) for k in ('payer', 'ecw_status', 'payment_in_ecw', 'dos', 'payer_claim', 'payer_status', 'result', 'why', 'pct_allowed', 'pct_paid',
+                                      'rule1', 'rule2', 'rule3', 'human', 'decided_by', 'decided_at', 'checked_at', 'b06_outcome')}
+        num = lambda v: None if v in (None, '') else float(v)
+        row['pct_allowed'], row['pct_paid'] = num(it.get('pct_allowed')), num(it.get('pct_paid'))
+        if row.get('rule1'):
+            row['rule1'] = {**row['rule1'], 'pct': num(row['rule1'].get('pct')), 'needs': num(row['rule1'].get('needs'))}
+        row.update(claim_id=cid, processed=mdy(it.get('processed')), marks=' + '.join(it.get('marks') or []), flags=it.get('flags') or [], data=it.get('data') or [],
+                   billed=usd(it.get('billed')), allowed=usd(it.get('allowed')), paid=usd(it.get('paid')), human=it.get('human') or '',
+                   j3490=[{**j, 'billed': usd(j.get('billed')), 'allowed': usd(j.get('allowed')), 'paid': usd(j.get('paid')), 'pct_allowed': num(j.get('pct_allowed'))} for j in it.get('j3490') or []],
+                   admin=[{**a, 'billed': usd(a.get('billed')), 'allowed': usd(a.get('allowed'))} for a in it.get('admin') or []],
+                   not_worth=it.get('not_worth') or [])
+        # What counts: the person's word where there is one, else the bot's.
+        row['verdict'] = row['human'] or row['result']
+        row['pile'] = 'other_payer' if row['result'] in (_rb.IN_NETWORK_SKIPPED, _rb.CIGNA_SKIPPED, _rb.OTHER_PAYER_SKIPPED) else \
+            'no_data' if row['result'] in (_rb.NO_PAYER_DATA, _rb.NOT_FINALIZED, _rb.READ_INCOMPLETE) else row['verdict'].lower()
+        for n in (1, 2, 3):
+            row[f'rule{n}_pass'] = '' if not it.get(f'rule{n}') else ('yes' if it[f'rule{n}'].get('pass') else 'no')
+        vit = [j for j in row['j3490'] if j.get('is') == _rb.VITAMIN_C]
+        row['vitamin_c'] = '; '.join(f"line {j.get('line')}: billed {j['billed']} allowed {j['allowed']}" for j in vit)
+        row['j3490_lines'] = '; '.join(f"{j.get('is')} {j['billed']}→{j['allowed']}" for j in row['j3490'])
+        row['admin_present'] = ' '.join(sorted({a.get('code') for a in row['admin']}))
+        row['admin_denied'] = ' '.join(sorted({a.get('code') for a in row['admin'] if a.get('denied')}))
+        rows.append(row)
+    order = {_rb.SHOULD_FIGHT: 0, _rb.NO_FIGHT: 1, _rb.FULL_DENIAL: 2}
+    rows.sort(key=lambda r: (order.get(r['verdict'], 3), 1 if r['human'] else 0, float(r['pct_allowed']) if r['pct_allowed'] is not None else 999.0))
+    count = lambda f: sum(1 for r in rows if f(r))
+    judged = lambda r: r['result'] in (_rb.SHOULD_FIGHT, _rb.NO_FIGHT)
+    summary = {'checked': len(rows), 'should_fight': count(lambda r: r['verdict'] == _rb.SHOULD_FIGHT), 'no_fight': count(lambda r: r['verdict'] == _rb.NO_FIGHT),
+               'full_denial': count(lambda r: r['result'] == _rb.FULL_DENIAL and not r['human']), 'no_data': count(lambda r: r['pile'] == 'no_data'),
+               'other_payer': count(lambda r: r['pile'] == 'other_payer'), 'to_look': count(lambda r: judged(r) and not r['human']),
+               'decided': count(lambda r: judged(r) and bool(r['human'])), 'disagree': count(lambda r: bool(r['human']) and r['human'] != r['result'])}
+    data = {'rows': rows, 'summary': summary, 'last_run': run, 'threshold': cfg['threshold'], 'basis': cfg['basis']}
+    _reimbursement_cache.update(at=_t.time(), data=data)
+    return data
+
+
+@app.route('/api/reimbursement')
+def api_reimbursement():
+    try:
+        return jsonify(_reimbursement_data(fresh=bool(request.args.get('fresh'))))
+    except Exception as e:
+        return jsonify({'error': str(e), 'rows': [], 'summary': {}})
+
+
+@app.route('/api/reimbursement.csv')
+def api_reimbursement_csv():
+    """Every check. ?show=should_fight|no_fight|full_denial|no_data|other_payer for one pile."""
+    import csv
+    import io
+    from flask import Response
+    try:
+        show = (request.args.get('show') or '').strip()
+        buf = io.StringIO()
+        w = csv.DictWriter(buf, fieldnames=REIMBURSEMENT_COLS, extrasaction='ignore')
+        w.writeheader()
+        for r in _reimbursement_data()['rows']:
+            if not show or r['pile'] == show:
+                w.writerow({k: (' '.join(r.get(k) or []) if k in ('flags', 'data') else ('' if r.get(k) is None else r.get(k))) for k in REIMBURSEMENT_COLS})
+        name = 'reimbursement' + ('_' + show if show in ('should_fight', 'no_fight', 'full_denial', 'no_data', 'other_payer') else '') + '.csv'
+        return Response(buf.getvalue(), mimetype='text/csv', headers={'Content-Disposition': f'attachment; filename="{name}"'})
+    except Exception as e:
+        return jsonify({'error': str(e)})
+
+
+@app.route('/api/reimbursement/decision', methods=['POST'])
+def api_reimbursement_decision():
+    """"Should fight", "No fight" or clear: a person's word on a check,
+    recorded with who and when in the bot's own table. Nothing is queued and
+    nothing is written in eCW or in the portal."""
+    from src.reimbursement.run import TABLE, decide
+    body = request.get_json(silent=True) or {}
+    claim_id = str(body.get('claim_id') or '').strip()
+    action = str(body.get('action') or '').strip()
+    if not re.fullmatch(r'\d{1,9}', claim_id) or action not in ('should_fight', 'no_fight', 'clear'):
+        return jsonify({'error': 'claim_id and action (should_fight, no_fight, clear) are needed'}), 400
+    who = admin_email() or 'dashboard (PIN)'
+    try:
+        item = decide(dynamodb.Table(TABLE), claim_id, action, who, note=body.get('note'))
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+    _reimbursement_cache['data'] = None
+    return jsonify({'ok': True, 'claim_id': claim_id, 'human': item.get('human') or '', 'written_anywhere_else': False})
 
 
 _payerstatus_cache = {'at': 0.0, 'data': None}

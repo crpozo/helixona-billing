@@ -19,6 +19,8 @@
   "excluded": ["cigna"],
   "cigna_threshold": 0.40,
   "_cigna_threshold": "Cigna sends offers by mail; under 40 % is flagged. Out of B09A — kept here for when it comes in.",
+  "posted_statuses": ["Paid in Full", "Partial Payment", "Patient", "Payment Posting"],
+  "_posted_statuses": "eCW claim statuses that say the payer's payment is already posted. Shown on the tab; the rules do not use it.",
   "payers": ["blue shield"],
   "_payers": "Phase A: only the payers whose portal the B06 reads."
 }
