@@ -130,25 +130,36 @@ def probe_portal_claim(page, cid, claim, first):
         return out
     out['dos'] = dos
     t0 = time.time()
+    want = rules.mdy(dos)
+    last, first_name = name_parts(claim.get('patient'))
     found, tried = None, []
-    for how, kw in (('Patient number = eCW claim number', {'member': cid}), ('last name + first name', None)):
+    # Three ways to find the claim, in order. A list with no row of the
+    # visit's date is not an answer: it is the portal's list of everything.
+    ways = [('Patient number = eCW claim number + dates', {'member': cid}, False),
+            ('last name + first name + dates', {'last': last, 'first': first_name} if last and first_name else None, False),
+            ('dates only, the rows then told apart by the member', {}, True)]
+    for how, kw, by_member in ways:
         if kw is None:
-            last, first_name = name_parts(claim.get('patient'))
-            if not last or not first_name:
-                tried.append([how, 'no name in the ledger'])
-                continue
-            kw = {'last': last, 'first': first_name}
-        filled = portal.search(page, dos, **kw)
-        if not filled:
-            tried.append([how, 'a box the search needs is not on the form'])
+            tried.append({'way': how, 'result': 'no name in the ledger'})
             continue
-        got = portal.read_results(page)
-        tried.append([how, f"{len(got['rows'])} row(s) · {got['showing'] or ('none found' if got['none'] else 'no count shown')}"])
-        if got['rows']:
+        ts = time.time()
+        ran = portal.search(page, dos, **kw)
+        got = portal.read_results(page, (last, first_name) if (by_member and last) else None) if ran['ran'] else {'rows': [], 'showing': '', 'none': False}
+        mine = portal.for_this_visit(got, want)
+        if by_member:
+            mine = [r for r in mine if r.get('mine')]
+        verdict = ('not run: ' + ran['why']) if not ran['ran'] else 'the portal found none' if got.get('none') else \
+            f"{len(mine)} row(s) of this visit" + ('' if mine or not got['rows'] else ' — the list is not for this visit: the filter did not take')
+        tried.append({'way': how, 'boxes filled': ran['filled'], 'each value arrived': ran['arrived'], 'dates': ran['dates'], 'showing': got.get('showing') or '',
+                      'rows on screen': len(got['rows']), 'result': verdict, 'seconds': round(time.time() - ts, 1),
+                      **({'form says': ran['form_errors']} if ran.get('form_errors') else {})})
+        if mine:
+            got = {**got, 'rows': mine}
             found = (how, got)
             break
     out['search_s'] = round(time.time() - t0, 1)
-    _say(f'claim {cid} · 2. searches tried (date of service {dos})', tried)
+    for t in tried:
+        _say(f'claim {cid} · 2. search', t)
     if not found:
         _shot(page, f'{cid}_not_found')
         _say(f'claim {cid}', {**out, 'code': rules.NOT_FOUND_IN_PORTAL})
@@ -161,7 +172,6 @@ def probe_portal_claim(page, cid, claim, first):
         _say('3. Export / Print / paging on the list (named, not pressed)', got['buttons'] or 'none seen')
         _shot(page, f'{cid}_results')
     _say(f"claim {cid} · 3. the list — {got['showing']}", [row_line(r) for r in got['rows']][:20])
-    want = rules.mdy(dos)
     pick = rules.choose(got['rows'], want)
     _say(f'claim {cid} · 4. the claim taken', {'claim': rules.short(pick['choice']['number']) if pick['choice'] else None, 'why': pick['rule'], 'code': pick['code'] or 'ok',
                                                'rows of another date of service': sum(1 for r in got['rows'] if r.get('dos') and r['dos'] != want)})
@@ -169,11 +179,20 @@ def probe_portal_claim(page, cid, claim, first):
         out['code'] = pick['code']
         return out
     t1 = time.time()
-    if not portal.open_detail(page, pick['choice']['number']):
+    number = pick['choice']['number']
+    offered = portal.row_clicks(page, number)
+    _say(f'claim {cid} · 5. what can be clicked in its row', {'row is clickable': offered.get('row_is_clickable'), 'items': offered.get('items')})
+    where, how_opened = portal.open_detail(page, number)
+    _say(f'claim {cid} · 5. opening the detail', how_opened)
+    if where is None:
         _shot(page, f'{cid}_no_detail')
-        _say(f'claim {cid} · 5. detail', 'its page did not open')
         return out
-    detail = portal.read_detail(page)
+    detail = portal.read_detail(where)
+    if where is not page:
+        try:
+            where.close()
+        except Exception:
+            pass
     out['detail_s'] = round(time.time() - t1, 1)
     f = detail['fields']
     money = lambda k: rules.dollars(f.get(k))
@@ -252,6 +271,11 @@ def run_payer_status_probe(aws_client, body, login, get_page, open_claim, close_
             break
         if c not in claims:
             claims.append(c)
+    blue = {cid: c for cid, c in known.items() if PAYER_RX.search(str(c.get('payer') or ''))}
+    _say('claims', {'asked': f'{len(named)} named + {extra} overdue', 'looked at': claims,
+                    'Blue Shield claims in the ledger': len(blue), 'of them read whole (with notes)': sum(1 for c in blue.values() if c.get('follow_up_read_at')),
+                    'of them the Surveillance tab shows OVERDUE': len(pick_overdue(known, today, cfg, 10 ** 6)),
+                    'note': '' if len(claims) >= len(named) + extra else 'fewer than asked: an overdue claim must have been read whole first (B04) to be told overdue'})
     logger.info(f"B06-PROBE — read-only; claims {claims}")
     page = get_page()
     seat = _take_portal('the B06 probe', wait_seconds=1800)

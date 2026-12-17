@@ -72,7 +72,7 @@ def fetch_mfa_code(gmail_user: str, gmail_app_password: str,
                     code_match = re.search(r'\b(\d{6})\b', body)
                     if code_match:
                         code = code_match.group(1)
-                        logger.info(f"✅ MFA code captured: {code}")
+                        logger.info("✅ MFA code captured")      # the code itself is not for the journal
                         mail.store(latest_id, '+FLAGS', '\\Seen')
                         mail.logout()
                         return code
