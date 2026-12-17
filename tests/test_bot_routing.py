@@ -119,7 +119,12 @@ class DashboardAgreesWithTheAgent(unittest.TestCase):
         os.environ.setdefault('AWS_SECRET_ACCESS_KEY', 'test')
         os.environ.setdefault('SQS_QUEUE_URL', 'https://sqs.test/q')
         import dashboard
-        self.assertEqual(set(dashboard.BOT_ROUTING), set(QUEUE_BY_ROLE))
+        # Every role has its tab; a tab that is not a role of its own (the
+        # B04's, which reads what the claim-logs reader stored) says whose
+        # bot runs its tasks.
+        self.assertFalse(set(QUEUE_BY_ROLE) - set(dashboard.BOT_ROUTING))
+        for tab in set(dashboard.BOT_ROUTING) - set(QUEUE_BY_ROLE):
+            self.assertIn(dashboard.BOT_ROUTING[tab].get('runs_as'), QUEUE_BY_ROLE, tab)
 
     def test_each_bot_has_a_distinct_service_and_novnc_port(self):
         import dashboard

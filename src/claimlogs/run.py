@@ -30,6 +30,7 @@ from datetime import datetime
 from src.aws.clients import scan_all
 from src.denials import ecw as grid
 from src.ecw import billing_logs as logs
+from src.ecw import follow_up_logs as follow
 from src.eob.post import _js
 from src.submission import status_rules as rules
 from src.utils.logger import get_logger
@@ -50,7 +51,11 @@ SNAPSHOT_FIELDS = ('claim_id',) + LIST_FIELDS + (
     'list_seen_at', 'logs_read_at', 'list_status_at_read', 'status_complete', 'submission_complete', 'submission_log_found',
     'last_change_at', 'last_change_from', 'last_change_to', 'last_change_user', 'submitted_first_at', 'submitted_last_at',
     'ch_accepted_first_at', 'ch_accepted_last_at', 'submit_cycles', 'sent_source', 'sent_first_at', 'sent_last_at',
-    'sent_last_channel', 'sent_last_payer', 'sent_count', 'unparsed', 'unknown_statuses', 'read_error', 'status_rows', 'submission_rows')
+    'sent_last_channel', 'sent_last_payer', 'sent_count', 'unparsed', 'unknown_statuses', 'read_error', 'status_rows', 'submission_rows',
+    # B04: the claim's header, its notes, and when they were last looked at.
+    'claim_date', 'service_date', 'header_status', 'follow_up_read_at', 'follow_up_rows', 'last_note_at', 'last_note_by',
+    'note_box_at', 'note_box_by', 'note_checked_at', 'note_box_differs', 'first_alert_at', 'times_alerted', 'alert_counted_on')
+FOLLOW_UP = 'Follow Up Logs'
 KEEP_UNPARSED = 200
 
 BALANCE_OPERATOR_JS = r"""([op]) => {
@@ -203,11 +208,13 @@ def what_cannot_be_cut(table, known, fresh=()):
 
 # ── What to open ──
 
-def targets(listed, known, full_since=''):
+def targets(listed, known, full_since='', closed=()):
     """The claims to open, in order, with the reason for each.
 
     new: never read whole. changed: the list's status is not the one the
-    logs were read under. retry: read before, and the last try failed. full: a full pass is on and this claim was not read
+    logs were read under. retry: read before, and the last try failed.
+    notes: an open claim whose logs were read before its Follow Up Logs
+    were (the claims of the B02's first batches). full: a full pass is on and this claim was not read
     since it began. `listed` is the list in eCW's own order."""
     out = []
     for row in listed:
@@ -215,13 +222,15 @@ def targets(listed, known, full_since=''):
         old = known.get(cid) or {}
         if not old.get('logs_read_at') or old.get('status_complete') is False:
             out.append((cid, 'new'))
-        elif old.get('read_error'):
-            out.append((cid, 'retry'))          # the last try at it failed
         elif str(old.get('list_status_at_read') or '') != str(row.get('status') or ''):
             out.append((cid, 'changed'))
+        elif old.get('read_error'):
+            out.append((cid, 'retry'))          # the last try at it failed
+        elif not old.get('follow_up_read_at') and rules.norm(row.get('status')) not in closed:
+            out.append((cid, 'notes'))          # read before its notes were (B04), and still open
         elif full_since and str(old.get('logs_read_at')) < full_since:
             out.append((cid, 'full'))
-    order = {'changed': 0, 'retry': 1, 'new': 2, 'full': 3}
+    order = {'changed': 0, 'retry': 1, 'new': 2, 'notes': 3, 'full': 4}
     out.sort(key=lambda t: order[t[1]])
     return out
 
@@ -239,7 +248,30 @@ def snapshot(row, read, when):
             'submission_log_found': bool(sub.get('found')), 'submission_complete': bool(sub.get('complete')) or not sub.get('found'),
             'submission_rows': len(dg['submission_log']), 'read_error': ''}
     item.update(dg)
+    item.update(notes_of(read, when))
     return item
+
+
+def notes_of(read, when):
+    """The B04's part of a claim's item: its header and its notes, where
+    this reading took them. Nothing when it did not (the B02's own tests,
+    and a reading from before the notes were read)."""
+    read = read or {}
+    out = {}
+    hdr = read.get('header')
+    if hdr:
+        out.update({'claim_date': hdr.get('claim_date') or '', 'service_date': hdr.get('service_date') or '', 'header_status': hdr.get('status') or ''})
+    fu, box = read.get(FOLLOW_UP), read.get('box') or {}
+    if fu and fu.get('ok'):
+        rows = sorted(fu.get('rows') or [], key=lambda r: r.get('at') or '')
+        latest = rows[-1] if rows else {}
+        out.update({'follow_up_log': rows, 'follow_up_rows': len(rows), 'follow_up_read_at': when, 'note_checked_at': when,
+                    'last_note_at': latest.get('at') or '', 'last_note_by': latest.get('by') or '',
+                    'note_box_at': box.get('at') or '', 'note_box_by': box.get('by') or '',
+                    # The box and the latest row were the same on every claim
+                    # of the probe; where they are not, it is written down.
+                    'note_box_differs': bool(box.get('found')) and bool(box.get('at') or latest.get('at')) and not follow.same_minute(box.get('at'), latest.get('at'))})
+    return out
 
 
 # ── eCW ──
@@ -372,6 +404,12 @@ def whole(read):
         return 'the Claim Submission log was not reached'
     if sub.get('found') and not sub.get('complete'):
         return f"Claim Submission: {len(sub.get('rows') or [])} row(s) read of {sub.get('total') if sub.get('total') is not None else 'an unknown number'}"
+    if FOLLOW_UP in (read or {}):
+        fu = read.get(FOLLOW_UP) or {}
+        if not fu.get('ok'):
+            return f"Follow Up Logs: {fu.get('why') or 'not read'}"
+        if not read.get('header'):
+            return "the claim's header (Claim Date) was not read"
     return ''
 
 
@@ -385,9 +423,18 @@ def read_one(page, claim_id, open_claim, close_claim):
         # The lookup leaves this one claim in the grid behind the window.
         rows, _h = grid.read_rows(page)
         row = next((r for r in rows if str(r.get('claim_id') or '').strip() == str(claim_id)), None)
+        # In the one opening of the claim: its header, the box of its last
+        # note, its Follow Up Logs (closed with their own Close), and then
+        # its Billing Logs.
+        header = follow.read_header(page)
+        box = follow.read_box(page)
+        notes = follow.read_follow_up(page, box)
+        logger.info(f"     Follow Up Logs: {len(notes.get('rows') or [])} note(s)" + ('' if notes.get('ok') else f" — NOT read: {notes.get('why')}")
+                    + f" · box: {box.get('at') or ('empty' if box.get('found') else 'not found')} · Claim Date {(header or {}).get('claim_date') or '?'}")
         read = logs.read_claim_logs(page)
         if read is None:
             raise NotRead('Billing Logs did not open')
+        read.update({'header': header, 'box': box, FOLLOW_UP: notes})
         why = whole(read)
         if why:
             # Zero only when eCW says so: a claim read in part is not read.
@@ -398,6 +445,56 @@ def read_one(page, claim_id, open_claim, close_claim):
             close_claim(page)
         except Exception:
             pass
+
+
+def check_note(page, claim_id, open_claim, close_claim):
+    """A second look at a claim the ledger would alert on: only the box of
+    its last note (and its header), without opening either log — on every
+    claim of the probe the box was the latest note, to the second. Raises
+    when the claim or the box is not there."""
+    got = open_claim(page, claim_id)
+    if not bool(got[0] if isinstance(got, tuple) else got):
+        raise RuntimeError('the claim did not open')
+    try:
+        header = follow.read_header(page)
+        box = follow.read_box(page)
+        if not header or not box.get('found'):
+            raise NotRead('the Follow up panel was not read')
+        return header, box
+    finally:
+        try:
+            close_claim(page)
+        except Exception:
+            pass
+
+
+def note_update(old, header, box, when):
+    """What a second look changes in the ledger: when it was looked at,
+    and the note's stamp when the box shows a newer one than is held."""
+    fields = {'note_checked_at': when, 'note_box_at': box.get('at') or '', 'note_box_by': box.get('by') or '',
+              'header_status': (header or {}).get('status') or ''}
+    if (box.get('at') or '') > str(old.get('last_note_at') or ''):
+        fields.update({'last_note_at': box['at'], 'last_note_by': box.get('by') or ''})
+    return fields
+
+
+def count_alerts(table, known, today, cfg):
+    """Once a day at the clinic: a claim that alerts has its count raised
+    ("alerted N times since …"), and one that no longer does has it
+    cleared. Returns how many alert."""
+    from src.surveillance import rules as watch
+    table_known = rules.known_statuses(cfg)
+    day, n = today.isoformat(), 0
+    for cid, c in known.items():
+        row = watch.assess({**c, 'claim_id': cid}, today, cfg, table_known)
+        if row['alert']:
+            n += 1
+            if str(c.get('alert_counted_on') or '') != day:
+                _update(table, key_of(cid), {'times_alerted': int(c.get('times_alerted') or 0) + 1, 'alert_counted_on': day,
+                                             'first_alert_at': str(c.get('first_alert_at') or '') or day})
+        elif c.get('times_alerted') or c.get('first_alert_at'):
+            _update(table, key_of(cid), {'times_alerted': 0, 'first_alert_at': '', 'alert_counted_on': ''})
+    return n
 
 
 def run_claim_logs_sync(aws_client, body, login, get_page, open_claim, close_claim):
@@ -414,6 +511,9 @@ def run_claim_logs_sync(aws_client, body, login, get_page, open_claim, close_cla
         # into a run over the whole list.
         logger.error("❌ no claim number was given — nothing was read")
         return {'ok': False, 'reason': 'no claim number was given'}
+    from src.surveillance import rules as watch
+    watch_cfg = watch.load()
+    today = rules.today_at(watch_cfg)
     table = ensure_table(aws_client)
     started = _now()
     run = {'started_at': started, 'steps': {}, 'order': [], 'mode': 'named' if named else ('full' if body.get('full') else 'incremental')}
@@ -462,7 +562,13 @@ def run_claim_logs_sync(aws_client, body, login, get_page, open_claim, close_cla
             full = {'started_at': started, 'done_at': ''}
             _put(table, '_full', full)
         full_since = full.get('started_at') if full.get('started_at') and not full.get('done_at') else ''
-        todo = targets(listed, known, full_since)
+        todo = targets(listed, known, full_since, watch_cfg['closed'])
+        # B04, before a claim is shown as an alert: a second look at it —
+        # someone may have written a note today — and at those about to
+        # pass their TAT. After the claims that need a whole reading.
+        taken = {c for c, _r in todo}
+        fresh = {cid: {**old, **{k: str(listed_by_id[cid].get(k) or '') for k in LIST_FIELDS}} for cid, old in known.items() if cid in listed_by_id}
+        todo += [(c, r) for c, r in watch.to_verify(fresh, today, watch_cfg) if c not in taken]
         why = {}
         for _c, reason in todo:
             why[reason] = why.get(reason, 0) + 1
@@ -475,7 +581,7 @@ def run_claim_logs_sync(aws_client, body, login, get_page, open_claim, close_cla
 
     if fixed:
         logger.info(f"  {fixed} claim(s) read before were set right from the ledger with the parser as it now is")
-    done, errors, bounces, seconds = 0, 0, 0, []
+    done, errors, bounces, seconds, looked, checked = 0, 0, 0, [], 0, {}
     read_now = {}
     stopped = ''
     for i, (cid, reason) in enumerate(todo, 1):
@@ -495,12 +601,21 @@ def run_claim_logs_sync(aws_client, body, login, get_page, open_claim, close_cla
                     logger.info("  🔑 eCW is at the login page — signing in again")
                     if not login(page, creds, aws_client) or not grid.open_claims(page):
                         raise RuntimeError('could not sign in again')
-                row, read = read_one(page, cid, open_claim, close_claim)
+                if reason in ('verify', 'due soon'):
+                    header, box = check_note(page, cid, open_claim, close_claim)
+                    checked = note_update(known.get(cid) or {}, header, box, _now())
+                    row, read = None, None
+                else:
+                    row, read = read_one(page, cid, open_claim, close_claim)
                 if not signed_in_again:
                     # Only a claim read without having to sign in again says
                     # the session holds: signing in over and over, each time
                     # with success, is eCW putting this session out.
                     bounces = 0
+                if read is None:
+                    item = None
+                    err = ''
+                    break
                 row = row or listed_by_id.get(cid) or {'claim_id': cid}
                 item = snapshot({**(listed_by_id.get(cid) or {}), **{k: v for k, v in row.items() if v}, 'claim_id': cid}, read, _now())
                 err = ''
@@ -512,7 +627,13 @@ def run_claim_logs_sync(aws_client, body, login, get_page, open_claim, close_cla
         if stopped:
             break
         try:
-            if item is not None:
+            if reason in ('verify', 'due soon') and not err:
+                _update(table, key_of(cid), checked)
+                known.setdefault(cid, {}).update(checked)
+                looked += 1
+                logger.info(f"  ✓ claim {cid} ({reason}): last note {checked.get('last_note_at') or checked['note_box_at'] or 'none'}"
+                            + (' — NEWER than the ledger held' if 'last_note_at' in checked else ''))
+            elif item is not None:
                 _put(table, key_of(cid), item)
                 read_now[cid] = item
                 done += 1
@@ -532,14 +653,14 @@ def run_claim_logs_sync(aws_client, body, login, get_page, open_claim, close_cla
         seconds.append(time.time() - t0)
         if i % 10 == 0 or i == len(todo):
             avg = sum(seconds) / len(seconds)
-            progress('claims', f"{i}/{len(todo)} · read {done} · errors {errors} · {avg:.1f} s a claim")
+            progress('claims', f"{i}/{len(todo)} · read {done} · looked at again {looked} · errors {errors} · {avg:.1f} s a claim")
         time.sleep(pause)
 
     try:
         settle(page, close_claim)
     except Exception:
         pass
-    left = left_after + (len(todo) - done - errors if stopped else 0)
+    left = left_after + (len(todo) - done - looked - errors if stopped else 0)
     if stopped:
         errors += 1           # the run itself did not end well
     if not named and full.get('started_at') and not full.get('done_at') and not left and not stopped and list_complete:
@@ -552,7 +673,13 @@ def run_claim_logs_sync(aws_client, body, login, get_page, open_claim, close_cla
             progress('parser', f"{n_texts} description(s) could not be cut · {n_names} status name(s) not known — each is in the log, once")
     except Exception as e:
         logger.warning(f"  ⚠️ the list of descriptions not cut was not written: {str(e)[:120]}")
-    result = {'run_at': started, 'finished_at': _now(), 'mode': run['mode'], 'list_total': list_total if list_total is not None else -1,
+    alerts = -1
+    if not named:
+        try:
+            alerts = count_alerts(table, {**known, **read_now}, today, watch_cfg)
+        except Exception as e:
+            logger.warning(f"  ⚠️ the alerts were not counted: {str(e)[:120]}")
+    result = {'alerts': alerts, 'looked_again': looked, 'run_at': started, 'finished_at': _now(), 'mode': run['mode'], 'list_total': list_total if list_total is not None else -1,
               'list_read': len(listed_by_id), 'list_complete': bool(list_complete), 'all_balances': bool(wide),
               'opened': done, 'errors': errors, 'left': left, 'seconds_per_claim': str(avg), 'stopped': stopped,
               'full_pass': 'on' if (full.get('started_at') and not full.get('done_at')) else ('done ' + full['done_at'] if full.get('done_at') else '')}
@@ -563,6 +690,6 @@ def run_claim_logs_sync(aws_client, body, login, get_page, open_claim, close_cla
     if stopped:
         progress('stopped', stopped + f' — {left} claim(s) left for the next run')
         logger.error(f"❌ {stopped}")
-    progress('done', f"read {done} claim(s) whole · errors {errors} · {left} left for the next run"
+    progress('done', f"read {done} claim(s) whole · looked again at {looked} · errors {errors} · {left} left for the next run"
                      + ('' if list_complete or named else ' · the list was not read whole'))
     return {'ok': not stopped and not errors, **result}

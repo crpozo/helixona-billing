@@ -1,0 +1,33 @@
+{
+  "_comment": "B04 — Open Claim Surveillance (docs/b04). The TAT of a status comes from data/claim_tat.json (the sheet of 2026-12-01); a status that sheet does not have takes it from 'sop_tat' below (the SOP sheet 'Claim Status Codes' seen in the call of 2026-11-10); else it has no TAT. Open = a status that is not in claim_tat.json 'closed'. Everything here can be changed without touching code.",
+  "version": "2026-12-17",
+  "sort_by": "dos",
+  "_sort_by": "dos | claim_date — which age puts a claim first (to confirm with the clinic).",
+  "last_work": "latest",
+  "_last_work": "latest (the later of the last note and the last status change) | note | status.",
+  "due_soon_days": 2,
+  "sop_tat": {
+    "277 Finalized": {"limit": 5, "early": 3, "type": "business", "text": "3-5 business days"},
+    "277 Rejected": {"limit": 5, "early": 3, "type": "business", "text": "3-5 business days"},
+    "277 Review": {"limit": 5, "early": 3, "type": "business", "text": "3-5 business days"},
+    "277 Timeout": {"limit": 5, "early": 3, "type": "business", "text": "3-5 business days"},
+    "997 Accepted": {"limit": 30, "type": "calendar", "text": "30 Days"},
+    "997 Rejected": {"limit": 5, "early": 3, "type": "business", "text": "3-5 business days"},
+    "Underpayment": {"limit": 5, "early": 3, "type": "business", "text": "3-5 business days"}
+  },
+  "category": {
+    "277 Accepted": "Payer", "277 Finalized": "Payer", "277 Pending": "Payer", "277 Review": "Payer", "997 Accepted": "Payer",
+    "Claim sent via Symplisend": "Payer", "Clearinghouse Accepted": "Payer", "In Process": "Payer", "Insurance Accepted": "Payer",
+    "277 Rejected": "Billing Team", "277 Timeout": "Billing Team", "997 Rejected": "Billing Team", "Underpayment": "Billing Team",
+    "Clearinghouse Rejected": "Billing Team", "Insurance Rejected": "Billing Team", "Pending With Errors": "Billing Team",
+    "Ready to Submit (Electronic)": "Billing Team", "Requires Further Review": "Billing Team",
+    "Ready to Bill - Symplisend CC": "Practice", "Ready to Submit to Symplisend": "Practice"
+  },
+  "_category": "From the SOP sheet's Category column; rows 15-17 and 33-44 of it were not seen, so the statuses on them have none yet.",
+  "owner": {},
+  "_owner": "status → the person who works it (to come from the clinic). Empty: claims are grouped by category only.",
+  "retired": ["Code Correct Error", "EV Pending", "To AM Team", "To Annex AR", "To Billing Team", "To Coding Team", "To Credentialing", "To Karina",
+              "Waiting for Denial", "Submitted to Symplisend", "Submitted", "In Appeal", "Paid", "Print HCFA", "Requires review - eligibility",
+              "Revision required - Symplisend"],
+  "_retired": "The red rows of the SOP sheet: statuses the clinic no longer works in. A claim still in one is marked, and watched like any other."
+}

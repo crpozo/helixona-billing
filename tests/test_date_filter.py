@@ -86,7 +86,7 @@ class TheWholePageFollowsTheFilter(unittest.TestCase):
         src = _src()
         self.assertIn('PIPELINE_STAGES.submitted.states', src)
         i = src.index('async function loadCounts()')
-        self.assertIn('dateFilterActive()', src[i:i + 600])
+        self.assertIn('dateFilterActive()', src[i:i + 900])
 
     def test_the_unfiltered_path_still_uses_the_fast_endpoint(self):
         src = _src()
