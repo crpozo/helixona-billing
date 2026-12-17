@@ -19,7 +19,7 @@ from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-NEVER_PRESS = ('E-Post', 'E-post', 'ePost', 'Post', 'Import ERA', 'Import', 'Delete', 'Process', 'Save')
+NEVER_PRESS = ('E-Post', 'E-post', 'ePost', 'Mark as Post', 'Post', 'Import ERA', 'Import', 'Delete', 'Process', 'Save')
 AGE_BANDS = ((7, '0–7 days'), (30, '8–30 days'), (60, '31–60 days'), (90, '61–90 days'), (10 ** 6, 'over 90 days'))
 
 

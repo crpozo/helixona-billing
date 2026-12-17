@@ -91,7 +91,8 @@ class TheVerdictPerCheck(unittest.TestCase):
         table_rows = rows + [{'check_number': '7', 'verdict': 'posted', 'flags': ['amounts differ: copy 1.00, bs 2.00']}]
         sm = summarize(table_rows)
         self.assertEqual((sm['checks'], sm['posted'], sm['amount_mismatch'], sm['no_copy'], sm['other_payer']), (6, 2, 1, 1, 1))
-        self.assertEqual(summarize([]), {'checks': 0, 'posted': 0, 'unposted': 0, 'not_in_ecw': 0, 'not_cashed': 0,
+        self.assertEqual(summarize([]), {'checks': 0, 'posted': 0, 'unposted': 0, 'unposted_negative': 0, 'era_paid_in_ecw': 0, 'era_no_payment': 0,
+                                         'era_not_looked': 0, 'not_in_ecw': 0, 'not_cashed': 0,
                                          'ecw_unchecked': 0, 'other_payer': 0, 'no_copy': 0, 'amount_mismatch': 0, 'possible_misread': 0,
                                          'era_only': 0, 'era_unposted': 0,
                                          'in_tracker': 0, 'tracker_no_scan': 0,
@@ -919,7 +920,7 @@ class TheTaskIsWiredReadOnly(unittest.TestCase):
         d = _read('dashboard.py')
         self.assertIn("window._checksFilter = window._checksFilter || 'mismatch';", d)
         # The same definition as the team view: what a person must act on.
-        self.assertIn("const checkMismatch = r => ['not in eCW', 'unposted'].includes(r.verdict)", d)
+        self.assertIn("const checkMismatch = r => ['not in eCW', 'unposted', 'unposted negative'].includes(r.verdict)", d)
         self.assertIn("['mismatch', '⚠ Needs attention']", d)
         self.assertIn('id="checks-tiles"', d)
 
