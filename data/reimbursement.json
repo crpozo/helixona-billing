@@ -1,0 +1,24 @@
+{
+  "_about": "B09 · Expected Reimbursement and Variance Engine, phase B09A. Every threshold and list the rules use. Read-only: the bot flags, people fight.",
+  "threshold": 0.50,
+  "basis": "allowed",
+  "_basis": "\"allowed\" or \"paid\": what is compared with the billed total. Vignesh, at the end of the meeting: look at the allowed amount, not the paid amount. To be confirmed.",
+  "j3490": {
+    "code": "J3490",
+    "vitamin_c_amounts": ["900.00"],
+    "_vitamin_c_amounts": "Billed amounts of a J3490 line that is vitamin C. It varies with the quantity; $900 was said in the meeting. Vignesh is to send the list.",
+    "other_amounts": {"125.00": "methylcobalamin", "40.00": "B complex"},
+    "_other_amounts": "Billed amounts of J3490 lines that are NOT vitamin C. A line whose amount is in neither list is J3490_UNKNOWN_AMOUNT: shown, never an alert."
+  },
+  "admin_codes": ["96365", "96366", "96367", "96368", "96375"],
+  "_admin_codes": "Administration codes: one denied is FLAG_ADMIN_DENIED. 96368 is the probable fifth (to be confirmed). 96374 (IV push) is NOT in the list until confirmed.",
+  "min_worth_fighting": "2.00",
+  "_min_worth_fighting": "A denied line expected to pay this or less is not worth a fight (methylcobalamin pays cents). To be confirmed.",
+  "in_network": ["anthem", "blue cross", "medicare"],
+  "_in_network": "Payers with a contract and a fee schedule: not B09A. Matched in the payer's name, whatever the case. \"blue cross\" does not match \"Blue Shield\".",
+  "excluded": ["cigna"],
+  "cigna_threshold": 0.40,
+  "_cigna_threshold": "Cigna sends offers by mail; under 40 % is flagged. Out of B09A — kept here for when it comes in.",
+  "payers": ["blue shield"],
+  "_payers": "Phase A: only the payers whose portal the B06 reads."
+}

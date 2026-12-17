@@ -1543,6 +1543,7 @@ body[data-home] .shell > :not(.tb):not(.tabbar):not(#allbots-home){display:none 
               </optgroup>
               <optgroup label="🏦 Payer Status · B06" data-bot="payerstatus">
                 <option value="payer_status_review" data-bot="payerstatus">🏦 Look up claims in Blue Shield's portal and propose (reads only)</option>
+                <option value="reimbursement_check" data-bot="payerstatus">🔎 B09 check: the reimbursement rules on what the B06 stored (no portal, reads only)</option>
               </optgroup>
               <optgroup label="🛰️ Surveillance · B04" data-bot="surveillance">
                 <option value="claim_logs_sync" data-bot="surveillance">🛰️ Read claims: header, follow-up notes and Billing Logs (reads only)</option>
@@ -1849,6 +1850,10 @@ window.scrollToEl = function(sel){
                 send: false,
                 test_to: ""
             }, null, 2),
+            reimbursement_check: JSON.stringify({
+                claims: ["136", "2524", "4886"],
+                note: "B09 phase 0. Reads only, and only the B06's own table: no portal, no eCW, no browser, nothing written. For each claim: billed, allowed, paid and their shares; the J3490 lines; the administration codes; each rule's result and the claim's. Answers: log lines that start with B09-CHECK."
+            }, null, 2),
             payer_status_review: JSON.stringify({
                 claims: ["136", "2524", "4886"],
                 named_only: true,
@@ -2025,6 +2030,11 @@ window.scrollToEl = function(sel){
              confirm: 'This looks up as many as 50 claims in Blue Shield’s portal: about 20 minutes, during which this bot does nothing else and the other bots wait for the portal. Nothing is changed. Continue?',
              payload: {}},
         ];
+        ACTIONS.payerstatus.push(
+            {icon: '🧮', title: 'B09 check · reimbursement rules on these claims', task: 'reimbursement_check',
+             desc: 'Phase 0 of the B09. Works out the three reimbursement rules on what the B06 already stored for the claims you name — no portal, no eCW, nothing written. A few seconds. The answers are in the log, on lines that start with B09-CHECK.',
+             payload: {},
+             input: {key: 'claims', list: true, placeholder: 'Claim numbers: 136, 2524, 4886'}});
         ACTIONS.surveillance = [
             {icon: '🔎', title: 'B04 · Read only these claims', task: 'claim_logs_sync',
              desc: 'Opens only the claims you name and reads, in the one opening, the header (Claim Date), the Follow Up Logs and the Billing Logs. About 16 seconds a claim. Reads only: the notes window is closed with Close, the claim with Cancel.',
@@ -4979,7 +4989,7 @@ window.scrollToEl = function(sel){
         // away, so each tab carries a dot (amber = running, green = finished,
         // red = finished with errors), the Run panel says it in one line, and
         // a small notice appears when a run ends and closes by itself.
-        const TASK_NAMES = { payer_status_review: 'Payer status', payer_status_probe: 'B06 probe', surveillance_probe: 'B04 probe', claim_logs_sync: 'Claim logs', submission_probe: 'B02 probe', encounter_claims: 'Encounters to claims', b10_daily: 'Daily run', eob_post: 'Payment entry', check_reconcile: 'Check reconciliation',
+        const TASK_NAMES = { reimbursement_check: 'B09 check', payer_status_review: 'Payer status', payer_status_probe: 'B06 probe', surveillance_probe: 'B04 probe', claim_logs_sync: 'Claim logs', submission_probe: 'B02 probe', encounter_claims: 'Encounters to claims', b10_daily: 'Daily run', eob_post: 'Payment entry', check_reconcile: 'Check reconciliation',
             check_test_one: 'Test of one check', claim_denials: 'Denials review', claim_priority: 'Prioritization',
             patient_check_reminders: 'Reminders', bs_missing_docs: 'Get documentation', blueshield_submissions: 'Upload to Blue Shield',
             ecw_status_update: 'eCW status update' };
@@ -5336,7 +5346,7 @@ def api_run_status():
         # A tab whose tasks run on another bot shows that bot's run — when
         # the run is one of its own tasks.
         host = routing.get('runs_as', bot)
-        mine = ('payer_status_review',) if bot == 'payerstatus' else ('claim_logs_sync', 'surveillance_probe', 'submission_probe', 'payer_status_probe')
+        mine = ('payer_status_review', 'reimbursement_check') if bot == 'payerstatus' else ('claim_logs_sync', 'surveillance_probe', 'submission_probe', 'payer_status_probe')
         if host != bot and (bots.get(host) or {}).get('task') in mine:
             bots[bot] = bots[host]
     return jsonify({'bots': bots})

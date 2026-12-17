@@ -11731,6 +11731,18 @@ def process_message(message: dict, aws_client: AWSClient):
             if holder.get('manager'):
                 holder['manager'].stop()
 
+    elif task_type == 'reimbursement_check':
+        # B09, phase 0: the three rules of the variance engine worked out on
+        # what the B06 already stored (src/reimbursement/check.py, docs/b09).
+        # No browser, no portal, no eCW; nothing is written. Answers go to
+        # the log.
+        logger.info("═══ B09 check — from what the B06 stored; no portal, no eCW ═══")
+        from src.reimbursement.check import run_reimbursement_check
+        try:
+            run_reimbursement_check(aws_client, body)
+        except Exception as e:
+            logger.error(f"B09 check failed: {e}")
+
     elif task_type == 'payer_status_review':
         # B06, phase A: the payer's portal asked about claims nobody worked in
         # time, and a proposal stored for each (src/payerstatus/run.py,
