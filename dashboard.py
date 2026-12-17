@@ -5755,7 +5755,7 @@ def _payerstatus_data(fresh=False):
     none. Amounts leave here in dollars."""
     import time as _t
     from src.payerstatus import rules as _ps
-    from src.payerstatus.run import TABLE, load_reviews
+    from src.payerstatus.run import TABLE, load_reviews, was_not_read as _was_not_read
     if not fresh and _payerstatus_cache['data'] is not None and _t.time() - _payerstatus_cache['at'] < 30:
         return _payerstatus_cache['data']
     cfg = _ps.load()
@@ -5769,6 +5769,8 @@ def _payerstatus_data(fresh=False):
         reviews, run = {}, {}          # the table is made by the first run
     rows = []
     for cid, it in reviews.items():
+        if _was_not_read(it):
+            continue                    # a search that never ran is not a review
         it = json.loads(json.dumps(it, default=lambda v: int(v) if v == int(v) else float(v)))
         row = {k: it.get(k) for k in ('claim_id', 'payer', 'ecw_status', 'dos', 'balance', 'reviewed_at', 'outcome', 'why', 'payer_claim', 'payer_status', 'processed',
                                       'received', 'check_date', 'check_status', 'line_count', 'denied_count', 'proposed_status', 'decision', 'decided_by', 'decided_at',

@@ -130,6 +130,7 @@ RECHECK = 'RECHECK'                # the payer has not finished → look again i
 NEEDS_HUMAN = 'NEEDS_HUMAN'
 READ_INCOMPLETE = 'READ_INCOMPLETE'
 PORTAL_LOGIN_FAILED = 'PORTAL_LOGIN_FAILED'
+READ_ERROR = 'READ_ERROR'            # the portal could not be read for this claim: nothing is stored, it is tried again
 EXCEPTIONS = (NOT_FOUND_IN_PORTAL, AMBIGUOUS_PAYER_CLAIM, NEEDS_HUMAN, READ_INCOMPLETE, PORTAL_LOGIN_FAILED)
 NO_REASON = '(the portal gives no note for this line)'
 

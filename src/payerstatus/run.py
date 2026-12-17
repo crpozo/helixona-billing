@@ -38,7 +38,6 @@ TABLE = 'helixona-payer-status'
 PENDING, APPROVED, REJECTED = 'pending', 'approved', 'rejected'
 DECISIONS = (PENDING, APPROVED, REJECTED)
 KEEP_HISTORY = 20
-PORTAL_LOST = 3            # searches in a row that did not run before the sign-in is tried again
 # This task does not touch eCW. In the portal, see portal.NEVER_PRESS.
 WRITES_TO_ECW = False
 
@@ -64,6 +63,24 @@ def ensure_table(aws_client):
 
 def load_reviews(table):
     return {str(it['item_id'])[6:]: it for it in scan_all(table) if str(it.get('item_id', '')).startswith('claim#')}
+
+
+def was_not_read(item):
+    """A row stored by the first build (2026-12-17) for a claim whose search
+    never ran: it said NOT_FOUND_IN_PORTAL, and it was no review at all."""
+    return item.get('outcome') == rules.NOT_FOUND_IN_PORTAL and str(item.get('why') or '').startswith('no search ran')
+
+
+def drop_unread(table, reviews):
+    """Take those rows out of the table → the reviews that are reviews."""
+    for cid in [c for c, it in reviews.items() if was_not_read(it)]:
+        try:
+            table.delete_item(Key={'item_id': key_of(cid)})
+            logger.info(f"  claim {cid}: a row stored for a search that never ran was taken out")
+        except Exception as e:
+            logger.warning(f"  claim {cid}: that row could not be taken out ({str(e)[:80]})")
+        reviews.pop(cid, None)
+    return reviews
 
 
 def name_parts(patient):
@@ -178,7 +195,10 @@ def carry_decision(new, old):
 
 
 def review_one(page, cid, claim, cfg, today):
-    """One claim → (the item to store, a line for the journal)."""
+    """One claim → (the item to store, a line for the journal, did any
+    search run). The item is None when the portal could not be read for the
+    claim (READ_ERROR): nothing is stored, what was stored before stays, and
+    the claim is tried again by the next run."""
     t0 = time.time()
     when = _now()
     dos = to_mdy(claim.get('service_date') or claim.get('dos'))
@@ -188,9 +208,11 @@ def review_one(page, cid, claim, cfg, today):
     last, first = name_parts(claim.get('patient'))
     found, tried = portal.find(page, cid, dos, last, first)
     ran = any(t.get('ran') for t in tried)
+    if not found and not ran:
+        # No search ran: the portal was not read. That is not "not found".
+        return None, f"{rules.READ_ERROR}: no search ran — " + '; '.join(str(t.get('result')) for t in tried)[:300], False
     if not found:
-        why = 'no search ran: ' + '; '.join(str(t.get('result')) for t in tried)[:300] if not ran else \
-            'none of the searches found a claim of this date of service (' + ', '.join(t['way'].split(' + ')[0].split(',')[0] for t in tried if t.get('ran')) + ')'
+        why = 'none of the searches found a claim of this date of service (' + ', '.join(t['way'].split(' + ')[0].split(',')[0] for t in tried if t.get('ran')) + ')'
         return (record(cid, claim, '', {}, [], None, {'outcome': rules.NOT_FOUND_IN_PORTAL, 'why': why}, when, time.time() - t0),
                 f'{rules.NOT_FOUND_IN_PORTAL}: {why}', ran)
     how, got = found
@@ -201,9 +223,7 @@ def review_one(page, cid, claim, cfg, today):
     choice = pick['choice']
     where, opened, _ = portal.open_detail(page, choice['number'])
     if where is None:
-        why = f'the detail of the claim did not open ({opened})'
-        return (record(cid, claim, how, pick, got['rows'], None, {'outcome': rules.READ_INCOMPLETE, 'why': why}, when, time.time() - t0),
-                f'{rules.READ_INCOMPLETE}: {why}', True)
+        return None, f"{rules.READ_ERROR}: the detail of payer claim {rules.short(choice['number'])} did not open ({opened})", True
     try:
         detail = portal.read_detail(where)
     finally:
@@ -236,7 +256,7 @@ def run_payer_status(aws_client, body, get_page):
     ledger = reader.ensure_table(aws_client)
     known = reader.load_snapshots(ledger)
     table = ensure_table(aws_client)
-    reviews = load_reviews(table)
+    reviews = drop_unread(table, load_reviews(table))
     run = {'started_at': _now(), 'steps': {}, 'order': [], 'mode': 'named' if named else 'batch'}
 
     def progress(step, text):
@@ -264,42 +284,63 @@ def run_payer_status(aws_client, body, get_page):
     if seat is None:
         progress('portal', "Blue Shield's portal stayed in use by another bot for 30 minutes — nothing was looked up")
         return {'ok': False, 'reason': 'portal busy'}
-    counts, lost, t0 = {}, 0, time.time()
+    counts, unread, t0, stopped = {}, [], time.time(), ''
+
+    def enter():
+        """Signed in is said only when the search form is on the screen."""
+        return bool(login_to_provider_portal(page, aws_client)) and portal.open_search(page)
+
     try:
-        if not login_to_provider_portal(page, aws_client):
-            progress('portal', f'{rules.PORTAL_LOGIN_FAILED}: the sign-in did not go through (if the log says it waits for a code, type it in the Blue Shield code box)')
+        if not enter():
+            progress('portal', f'{rules.PORTAL_LOGIN_FAILED}: the search form of "Check claim status" did not come up — nothing was looked up '
+                               '(if the log says it waits for a code, type it in the Blue Shield code box)')
             return {'ok': False, 'reason': rules.PORTAL_LOGIN_FAILED}
-        progress('portal', 'signed in')
+        progress('portal', 'signed in — the search form is on the screen')
         for i, cid in enumerate(claims, 1):
             claim = known.get(cid) or {}
-            try:
-                if not claim:
-                    item, said, ran = record(cid, {}, '', {}, [], None, {'outcome': rules.NEEDS_HUMAN, 'why': 'the claim is not in the ledger — read it once with "B04 · Read only these claims"'}, _now(), 0), \
-                        f'{rules.NEEDS_HUMAN}: not in the ledger', True
-                else:
-                    item, said, ran = review_one(page, cid, claim, cfg, today)
-            except Exception as e:
-                # A run never stops for a claim.
-                item, said, ran = record(cid, claim, '', {}, [], None, {'outcome': rules.READ_INCOMPLETE, 'why': f'error: {str(e)[:120]}'}, _now(), 0), f'error: {str(e)[:120]}', True
-            reader._put(table, key_of(cid), carry_decision(item, reviews.get(cid)))
-            counts[item['outcome']] = counts.get(item['outcome'], 0) + 1
+            if not claim:
+                item, said, ran = record(cid, {}, '', {}, [], None, {'outcome': rules.NEEDS_HUMAN, 'why': 'the claim is not in the ledger — read it once with "B04 · Read only these claims"'}, _now(), 0), \
+                    f'{rules.NEEDS_HUMAN}: not in the ledger', True
+            else:
+                for attempt in (1, 2):
+                    try:
+                        item, said, ran = review_one(page, cid, claim, cfg, today)
+                    except Exception as e:
+                        # A run never stops for a claim.
+                        item, said, ran = None, f'{rules.READ_ERROR}: {str(e)[:120]}', True
+                    if ran or attempt == 2:
+                        break
+                    # No search ran at all: the portal's session, not the claim.
+                    # One more sign-in, and the claim once more.
+                    logger.warning(f"  ↻ claim {cid}: {said} — signing in to the portal again")
+                    if not enter():
+                        break
+            if item is None:
+                unread.append(cid)
+                counts[rules.READ_ERROR] = counts.get(rules.READ_ERROR, 0) + 1
+            else:
+                reader._put(table, key_of(cid), carry_decision(item, reviews.get(cid)))
+                counts[item['outcome']] = counts.get(item['outcome'], 0) + 1
             logger.info(f"  [{i}/{len(claims)}] claim {cid}: {said}")
-            lost = 0 if ran else lost + 1
-            if lost >= PORTAL_LOST:
-                # Three claims running with no search run: the portal's session is gone.
-                logger.warning(f"  ↻ {lost} claims in a row with no search run — signing in to the portal again")
-                if not login_to_provider_portal(page, aws_client):
-                    progress('portal', f'{rules.PORTAL_LOGIN_FAILED}: the session was lost after {i} claim(s) and the sign-in did not go through — stopped')
-                    break
-                lost = 0
+            if not ran:
+                # The form did not open even after signing in again: the
+                # rest would fare the same. Stop; nothing of them is stored.
+                stopped = f"stopped at claim {cid} ({i} of {len(claims)}): the portal's search form does not open — {len(claims) - i} claim(s) not tried"
+                break
             if i % 5 == 0 or i == len(claims):
                 progress('looked up', f"{i} of {len(claims)} · " + ', '.join(f'{n} {k}' for k, n in sorted(counts.items())))
     finally:
         _leave_portal(seat)
-    done = sum(counts.values())
-    progress('done', f"{done} claim(s) in {int(time.time() - t0)} s" + (f" — {(time.time() - t0) / done:.0f} s a claim" if done else '')
-             + " · nothing was changed in the portal; eCW was not opened")
-    return {'ok': True, 'claims': claims, 'counts': counts}
+    if unread:
+        progress('not read', f"{len(unread)} claim(s) could not be read and are tried again by the next run: {', '.join(unread[:30])}")
+    if stopped:
+        progress('portal', f'{rules.PORTAL_LOGIN_FAILED}: {stopped}')
+    done = sum(n for k, n in counts.items() if k != rules.READ_ERROR)
+    progress('done', f"{done} claim(s) looked up in {int(time.time() - t0)} s" + (f" — {(time.time() - t0) / done:.0f} s a claim" if done else '')
+             + (f" · {len(unread)} not read" if unread else '') + " · nothing was changed in the portal; eCW was not opened")
+    if unread or stopped:
+        logger.error(f"❌ B06: {len(unread)} claim(s) not read" + (f" — {stopped}" if stopped else ''))
+    return {'ok': not stopped, 'claims': claims, 'counts': counts, 'not_read': unread}
 
 
 def decide(table, claim_id, action, who, note=None, reason=None, cfg=None):
