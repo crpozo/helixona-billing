@@ -309,12 +309,90 @@ class ARunNeverStopsForAClaim(unittest.TestCase):
                 mock.patch.object(run, '_take_portal', return_value='seat'), mock.patch.object(run, '_leave_portal') as leave, \
                 mock.patch.object(run, 'review_one', side_effect=one):
             out = run.run_payer_status(aws, {'claims': ['136', '2524', '4886'], 'named_only': True}, get_page=mock.Mock())
-        self.assertEqual(out['counts'], {rules.DENIED: 1, rules.READ_INCOMPLETE: 1, rules.NEEDS_HUMAN: 1})
-        self.assertEqual(t.items['claim#2524']['outcome'], rules.READ_INCOMPLETE)
+        self.assertEqual(out['counts'], {rules.DENIED: 1, rules.READ_ERROR: 1, rules.NEEDS_HUMAN: 1})
+        self.assertNotIn('claim#2524', t.items, 'a claim that could not be read is not stored as reviewed')
+        self.assertEqual(out['not_read'], ['2524'])
+        self.assertIn('2524', t.items['_run']['steps']['not read'])
         self.assertIn('not in the ledger', t.items['claim#4886']['why'])
         self.assertEqual(t.items['claim#136']['decision'], 'pending')
         leave.assert_called_once_with('seat')
         self.assertIn('eCW was not opened', t.items['_run']['steps']['done'])
+
+    def patched(self, t, known, one, login=True, form=True):
+        from contextlib import ExitStack
+        st = ExitStack()
+        for target, name, kw in ((run.reader, 'ensure_table', {}), (run.reader, 'load_snapshots', {'return_value': known}), (run, 'ensure_table', {'return_value': t}),
+                                 (run, 'login_to_provider_portal', {'return_value': login}), (run, '_take_portal', {'return_value': 'seat'}), (run, '_leave_portal', {}),
+                                 (run, 'review_one', {'side_effect': one}), (run.portal, 'open_search', {'side_effect': form if callable(form) else (lambda page: form)})):
+            st.enter_context(mock.patch.object(target, name, **kw))
+        return st
+
+    KNOWN = {c: {'payer': 'Blue Shield of California', 'service_date': '2025-08-14', 'patient': 'Roe, Mary', 'status': 'Insurance Accepted'} for c in ('136', '2524', '4886')}
+
+    def test_signed_in_only_with_the_search_form_on_the_screen(self):
+        # 2026-12-17: the sign-in "succeeded" by its address, the run wrote
+        # "signed in", and no search form opened for any claim.
+        t = FakeTable()
+        one = mock.Mock()
+        with self.patched(t, self.KNOWN, one, login=True, form=False):
+            out = run.run_payer_status(mock.Mock(), {'claims': ['136', '2524', '4886']}, get_page=mock.Mock())
+        self.assertEqual(out, {'ok': False, 'reason': rules.PORTAL_LOGIN_FAILED})
+        one.assert_not_called()
+        self.assertNotIn('signed in', t.items['_run']['steps']['portal'].split(':')[0])
+        self.assertIn(rules.PORTAL_LOGIN_FAILED, t.items['_run']['steps']['portal'])
+        self.assertEqual([k for k in t.items if k.startswith('claim#')], [])
+
+    def test_no_search_ran_is_not_not_found_and_the_run_stops(self):
+        # The form stops opening at the first claim: one more sign-in, the
+        # claim once more, and then the run stops — the other two are not tried.
+        t = FakeTable()
+        t.put_item(Item={'item_id': 'claim#136', **WhatIsStored().item(), 'decision': 'approved', 'decided_by': 'user a'})
+        calls = []
+
+        def one(page, cid, claim, cfg, today):
+            calls.append(cid)
+            return None, f'{rules.READ_ERROR}: no search ran — not run: the search form did not open', False
+        with self.patched(t, self.KNOWN, one):
+            out = run.run_payer_status(mock.Mock(), {'claims': ['136', '2524', '4886']}, get_page=mock.Mock())
+        self.assertEqual(calls, ['136', '136'], 'tried twice, and nothing after it')
+        self.assertEqual((out['ok'], out['not_read'], out['counts']), (False, ['136'], {rules.READ_ERROR: 1}))
+        self.assertEqual((t.items['claim#136']['outcome'], t.items['claim#136']['decision']), (rules.DENIED, 'approved'), 'what was stored before stays as it was')
+        self.assertIn('2 claim(s) not tried', t.items['_run']['steps']['portal'])
+        self.assertNotIn('claim#2524', t.items)
+
+    def test_the_second_try_after_signing_in_again_can_succeed(self):
+        t = FakeTable()
+        seen = []
+
+        def one(page, cid, claim, cfg, today):
+            seen.append(cid)
+            if seen == ['136']:
+                return None, f'{rules.READ_ERROR}: no search ran', False
+            return WhatIsStored().item(), 'ok', True
+        with self.patched(t, self.KNOWN, one):
+            out = run.run_payer_status(mock.Mock(), {'claims': ['136', '2524']}, get_page=mock.Mock())
+        self.assertEqual((seen, out['ok'], out['counts']), (['136', '136', '2524'], True, {rules.DENIED: 2}))
+
+    def test_review_one_says_read_error_when_no_search_ran(self):
+        tried = [{'way': 'Patient number = eCW claim number + the date of service', 'result': 'not run: the search form did not open', 'ran': False}]
+        with mock.patch.object(run.portal, 'find', return_value=(None, tried)):
+            item, said, ran = run.review_one(None, '2524', self.KNOWN['2524'], CFG, TODAY)
+        self.assertEqual((item, ran), (None, False))
+        self.assertTrue(said.startswith(rules.READ_ERROR))
+        tried[0].update(ran=True, result='the portal found none')
+        with mock.patch.object(run.portal, 'find', return_value=(None, tried)):
+            item, said, ran = run.review_one(None, '2524', self.KNOWN['2524'], CFG, TODAY)
+        self.assertEqual((item['outcome'], ran), (rules.NOT_FOUND_IN_PORTAL, True), 'searched and none found: that is not found')
+
+    def test_the_rows_of_searches_that_never_ran_are_taken_out(self):
+        t = FakeTable()
+        t.delete_item = lambda Key: t.items.pop(Key['item_id'], None)
+        bad = {'outcome': rules.NOT_FOUND_IN_PORTAL, 'why': 'no search ran: not run: the search form did not open', 'note': ''}
+        t.put_item(Item={'item_id': 'claim#136', 'claim_id': '136', **bad})
+        t.put_item(Item={'item_id': 'claim#9', 'claim_id': '9', 'outcome': rules.NOT_FOUND_IN_PORTAL, 'why': 'none of the searches found a claim of this date of service'})
+        left = run.drop_unread(t, run.load_reviews(t))
+        self.assertEqual((sorted(left), sorted(t.items)), (['9'], ['claim#9']))
+        self.assertTrue(run.was_not_read(bad))
 
     def test_the_portal_seat_is_given_back_and_a_failed_sign_in_is_said(self):
         t = FakeTable()

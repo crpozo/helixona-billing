@@ -307,6 +307,54 @@ class OneLoginSharedByEveryBot(unittest.TestCase):
         self.assertIn('HTMLFormElement.prototype.submit.call(form)', s)
         self.assertNotIn('?.submit()', _read('src/main.py'))
 
+    def test_no_form_is_sent_without_credentials(self):
+        # 2026-12-17: neither the portal nor the sign-in form was on the
+        # screen; the login found no fields, sent a form all the same, sent
+        # eight more from a page it did not know, and then said LOGIN
+        # SUCCESS by the address alone. On an account every bot shares.
+        from unittest import mock
+        from src.blueshield import session
+
+        class Page:
+            def __init__(self, url, fields=(), ready=False):
+                self.url, self.fields, self.ready, self.sent, self.went = url, list(fields), ready, [], []
+                self.keyboard = mock.Mock()
+            def goto(self, url, **kw): self.went.append(url)
+            def title(self): return 'Provider Connection | Blue Shield of CA Provider'
+            def query_selector_all(self, sel): return self.fields
+            def query_selector(self, sel): return object() if (self.ready and sel == session.APP_READY) else None
+            def evaluate(self, js, *a): self.sent.append(js)
+            def inner_text(self, sel): return ''
+            def click(self, *a, **kw): self.sent.append('click')
+            def locator(self, *a, **kw):
+                loc = mock.Mock()
+                loc.filter.return_value.first.count.return_value = 0
+                return loc
+        landing = Page('https://www.blueshieldca.com/en/provider')
+        clock = [0.0]
+
+        def tick(seconds=0):
+            clock[0] += seconds or 0.4
+        with mock.patch.object(session.time, 'sleep', side_effect=tick), mock.patch.object(session.time, 'time', side_effect=lambda: clock.__setitem__(0, clock[0] + 0.5) or clock[0]):
+            self.assertIs(session.login_to_provider_portal(landing, mock.Mock()), False)
+            self.assertEqual(landing.sent, [], 'nothing typed, nothing clicked, no form sent')
+            landing.keyboard.type.assert_not_called()
+            # The address alone is not the portal…
+            self.assertEqual(session.where_is(Page('https://www.blueshieldca.com/providerwebapp/claims/claimStatus')), 'other')
+            # …the portal with its form drawn is.
+            inside = Page('https://www.blueshieldca.com/providerwebapp/claims/claimStatus', ready=True)
+            self.assertEqual(session.where_is(inside), 'app')
+            self.assertIs(session.login_to_provider_portal(inside, mock.Mock()), True)
+            self.assertEqual(inside.sent, [])
+            inside.keyboard.type.assert_not_called()
+            shown = mock.Mock()
+            shown.is_visible.return_value = True
+            self.assertEqual(session.where_is(Page('https://ping-ext.blueshieldca.com/as/authorization', fields=[shown])), 'login')
+        s = _read('src/blueshield/session.py')
+        self.assertIn('if not username_field or not password_field:', s)
+        self.assertNotIn("Unknown page — log and try submitting form", s)
+        self.assertIn("if state != 'app':", s)
+
     def test_the_shared_login_keeps_the_whole_sequence(self):
         s = _read('src/blueshield/session.py')
         for step in ('pf.username', 'Send code', 'fetch_mfa_code', 'Trust/Remember page detected',

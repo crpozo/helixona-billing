@@ -35,6 +35,71 @@ def _past_mfa(page) -> bool:
         return False
 
 
+LOGIN_FIELDS = 'input[name="pf.username"], input#username, input[placeholder="Username"], input[type="password"], input[name="pf.pass"]'
+APP_READY = 'mat-select, [role="combobox"]'
+
+
+def where_is(page, wait_s=0.0):
+    """What is on the screen → 'app' (the portal itself: a providerwebapp
+    page that has drawn its form), 'login' (the sign-in form, its fields
+    shown) or 'other' (neither — a landing page, a pass-through, a page
+    still loading). With `wait_s`, waits that long for one of the first two.
+
+    The address alone does not say "signed in": with its session gone the
+    portal still answers at …/providerwebapp/… for a moment before it
+    sends the browser away (2026-12-17: "LOGIN SUCCESS", and then no
+    search form for any claim)."""
+    deadline = time.time() + wait_s
+    while True:
+        try:
+            for el in page.query_selector_all(LOGIN_FIELDS):
+                if el.is_visible():
+                    return 'login'
+            if 'providerwebapp' in urlparse(page.url).path and page.query_selector(APP_READY) is not None:
+                return 'app'
+        except Exception:
+            pass
+        if time.time() >= deadline:
+            return 'other'
+        time.sleep(0.4)
+
+
+def _named(page):
+    """The page's title and its address without the query — for the journal."""
+    try:
+        u = urlparse(page.url)
+        return f"{page.title()[:50]} | {u.netloc}{u.path}"[:140]
+    except Exception:
+        return '?'
+
+
+def _to_the_sign_in(page, target_url):
+    """Neither the portal nor the sign-in form is on the screen: get to one
+    of them WITHOUT sending any form. The portal's address once more; then
+    the landing page's own "Log in" link, which leads to the sign-in form.
+    Returns where_is()."""
+    logger.info(f"Neither the portal nor the sign-in form: {_named(page)} — opening the portal's address again")
+    try:
+        page.goto(target_url, wait_until="domcontentloaded", timeout=60000)
+    except Exception:
+        pass
+    state = where_is(page, wait_s=20)
+    if state != 'other':
+        return state
+    for label in ('Log in', 'Login', 'Sign in'):
+        try:
+            link = page.locator('a, button').filter(has_text=label).first
+            if link.count() and link.is_visible():
+                logger.info(f"Following the page's own '{label}' link")
+                link.click(timeout=5000)
+                state = where_is(page, wait_s=25)
+                if state != 'other':
+                    return state
+        except Exception:
+            continue
+    return 'other'
+
+
 def login_to_provider_portal(page, aws_client) -> bool:
     """Leave `page` inside the portal (a `providerwebapp` path), or return False.
 
@@ -71,10 +136,17 @@ def login_to_provider_portal(page, aws_client) -> bool:
     except Exception:
         pass
 
-    from urllib.parse import urlparse
-    current_url = page.url
-    parsed = urlparse(current_url)
-    is_on_portal = 'providerwebapp' in parsed.path
+    # Where the browser landed: inside the portal (a session from an
+    # earlier run), on the sign-in form, or on neither. On neither, nothing
+    # is typed and NO FORM IS SENT — a form sent without credentials is a
+    # failed sign-in on an account every bot shares (2026-12-17).
+    state = where_is(page, wait_s=8)
+    if state == 'other':
+        state = _to_the_sign_in(page, target_url)
+    if state == 'other':
+        logger.error(f"❌ Neither the portal nor its sign-in form came up ({_named(page)}) — nothing was typed or sent")
+        return False
+    is_on_portal = state == 'app'
 
     if is_on_portal:
         logger.info("🎉 Already logged in via persistent session!")
@@ -126,6 +198,10 @@ def login_to_provider_portal(page, aws_client) -> bool:
             page.query_selector('input[type="password"]') or
             page.query_selector('input[name="pf.pass"]')
         )
+        if not username_field or not password_field:
+            # Never send the form without both typed.
+            logger.error("❌ The sign-in form is incomplete — nothing was sent")
+            return False
         if password_field:
             password_field.click()
             time.sleep(0.2)
@@ -328,23 +404,29 @@ def login_to_provider_portal(page, aws_client) -> bool:
             time.sleep(3)
             continue
 
-        # Unknown page — log and try submitting form
-        logger.info(f"Unknown intermediate page: {page.title()[:50]} | {cur_url[:80]}")
+        # A page that is none of those (the portal's landing page, say): no
+        # form of an unknown page is sent. The portal's own address is
+        # opened once more, and what comes decides below.
+        logger.info(f"Unknown intermediate page: {_named(page)} — opening the portal's address")
         try:
-            page.evaluate('() => { const f = document.querySelector("form"); if (f) HTMLFormElement.prototype.submit.call(f); }')
+            page.goto(target_url, wait_until="domcontentloaded", timeout=60000)
         except Exception:
             pass
-        time.sleep(3)
+        where_is(page, wait_s=20)
+        break
 
-    # Verify we're logged in
-    final_parsed = urlparse(page.url)
-    if 'providerwebapp' not in final_parsed.path:
-        # Try navigating directly
-        page.goto(target_url, wait_until="domcontentloaded", timeout=60000)
-        time.sleep(5)
-        if 'providerwebapp' not in urlparse(page.url).path:
-            logger.error("❌ Could not login to Blue Shield portal")
-            return False
+    # Signed in means the portal has drawn its form — not that the address
+    # looks right.
+    state = where_is(page, wait_s=25)
+    if state != 'app':
+        try:
+            page.goto(target_url, wait_until="domcontentloaded", timeout=60000)
+        except Exception:
+            pass
+        state = where_is(page, wait_s=25)
+    if state != 'app':
+        logger.error(f"❌ Could not login to Blue Shield portal — the page is {'the sign-in form again' if state == 'login' else _named(page)}")
+        return False
 
     logger.info("🎉 LOGIN SUCCESS — Blue Shield Portal")
     return True

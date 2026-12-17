@@ -267,8 +267,11 @@ def run_payer_status_probe(aws_client, body, login, get_page, open_claim, close_
         if not login_to_provider_portal(page, aws_client):
             _say('1. portal', 'the sign-in did not go through (if the log says it waits for a code, type it in the Blue Shield code box)')
             return {'ok': False, 'reason': 'PORTAL_LOGIN_FAILED'}
-        _say('1. portal', f'signed in · {round(time.time() - t0, 1)} s')
-        if portal.open_search(page):
+        if not portal.open_search(page):
+            _say('1. portal', 'the sign-in went through but the search form of "Check claim status" did not come up — nothing was read')
+            return {'ok': False, 'reason': 'PORTAL_LOGIN_FAILED'}
+        _say('1. portal', f'signed in, the search form is on the screen · {round(time.time() - t0, 1)} s')
+        if True:
             _say('1. search form boxes', [f['name'] for f in portal.form_fields(page)])
             _shot(page, 'form')
         for i, cid in enumerate(claims):
