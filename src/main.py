@@ -11731,6 +11731,28 @@ def process_message(message: dict, aws_client: AWSClient):
             if holder.get('manager'):
                 holder['manager'].stop()
 
+    elif task_type == 'payer_status_probe':
+        # B06, phase 0: Blue Shield's "Check claim status" for a handful of
+        # claims, and a look at eCW's Follow up panel (src/payerstatus/probe.py,
+        # docs/b06). Read-only in both; answers go to the log.
+        logger.info("═══ B06 probe — the payer's portal for a few claims, read-only ═══")
+        from src.payerstatus.probe import run_payer_status_probe
+        holder = {}
+
+        def get_page():
+            if not holder.get('manager'):
+                holder['manager'] = BrowserManager().start(proxy_config=None)
+            return holder['manager'].new_page()
+
+        try:
+            run_payer_status_probe(aws_client, body, login=_perform_ecw_login, get_page=get_page,
+                                   open_claim=_open_claim_popup_via_lookup, close_claim=_close_claim_popup)
+        except Exception as e:
+            logger.error(f"B06 probe failed: {e}")
+        finally:
+            if holder.get('manager'):
+                holder['manager'].stop()
+
     elif task_type == 'surveillance_probe':
         # B04, phase 0: a claim's header, its Follow up panel and its Follow
         # Up Logs, on a handful of claims (src/surveillance/probe.py,
