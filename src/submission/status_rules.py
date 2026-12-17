@@ -39,6 +39,10 @@ RETIRED_STATUSES = ['EV Pending', 'To AM Team', 'To Billing Team', 'To Credentia
                     'Submitted to Symplisend', 'Paid', 'Requires review - eligibility', 'Revision required - Symplisend',
                     'EOB Payer Denied', 'Denied', 'Rejected']
 KNOWN_STATUSES = DROPDOWN_STATUSES + LOG_ONLY_STATUSES + RETIRED_STATUSES
+# Another way a log writes a status → the name it is known by.
+STATUS_ALIASES = {
+    'Revision Required SympliSend': 'Revision required - Symplisend',     # two claims, batch of 2026-12-16
+}
 
 SUBMITTED = 'Submitted'
 CH_ACCEPTED = 'Clearinghouse Accepted'
@@ -101,6 +105,8 @@ def known_statuses(tat=None):
     global _KNOWN
     if _KNOWN is None or tat is not None:
         known = {norm(s): s for s in KNOWN_STATUSES}
+        for other, name in STATUS_ALIASES.items():
+            known[norm(other)] = name
         for key, row in ((tat or {}).get('table') or {}).items():
             known.setdefault(key, row['name'])
         if tat is None:

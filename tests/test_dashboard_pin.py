@@ -267,5 +267,16 @@ class ThePeopleWhoOnlyLook(unittest.TestCase):
         self.assertIn('No EOB is saved', r.get_json()['error'])
 
 
+
+class EnterSendsThePin(unittest.TestCase):
+    def test_the_key_and_the_button_both_send_it(self):
+        import dashboard
+        page = dashboard.PIN_PAGE
+        self.assertIn('<form method="post" action="/pin"', page)
+        self.assertIn('<button type="submit">', page)
+        self.assertIn("if (ev.key === 'Enter' || ev.keyCode === 13) {", page)
+        self.assertIn('if (f.requestSubmit) f.requestSubmit(); else f.submit();', page)
+
+
 if __name__ == '__main__':
     unittest.main()

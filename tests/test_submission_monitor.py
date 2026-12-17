@@ -164,6 +164,14 @@ class WhatTheFirstBatchCouldNotCut(unittest.TestCase):
             got = rules.parse_change(text)
             self.assertEqual((got['ok'], got['from'], got['to']), (True, frm, to), text)
 
+    def test_another_spelling_of_a_retired_status(self):
+        # The two claims left after the batch was read again from the ledger.
+        got = rules.parse_change('Changed From: Ready to Submit to Symplisend to Revision Required SympliSend')
+        self.assertEqual((got['ok'], got['from'], got['to']), (True, 'Ready to Submit to Symplisend', 'Revision required - Symplisend'))
+        self.assertNotIn('unknown_from', got)
+        self.assertEqual(rules.canonical('revision required symplisend'), 'Revision required - Symplisend')
+        self.assertNotIn(rules.norm('Revision required - Symplisend'), TAT['table'], 'no TAT, like the other red rows')
+
     def test_an_old_name_it_came_from_does_not_lose_the_status_it_went_to(self):
         got = rules.parse_change('Changed From: Some Old Queue to Insurance Accepted')
         self.assertEqual((got['ok'], got['from'], got['to'], got['unknown_from']), (True, 'Some Old Queue', 'Insurance Accepted', 'Some Old Queue'))

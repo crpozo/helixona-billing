@@ -47,12 +47,25 @@ DIAG_DIR = '/tmp'
 
 COMMON = r"""
     const MODALISH = '.modal, .modal-dialog, .modal-content, [role="dialog"], .ui-dialog, .popup, div[class*="modal"]';
-    const F6 = el => Array.from(el.querySelectorAll('button, input[type="button"]')).some(b => vis(b) && /\(F6\)/.test(txt(b) || b.value || ''));
-    // The claim window: the smallest box that holds the (F6) button and "Claim No".
+    const said = e => txt(e) || e.value || '';
+    const press = el => Array.from(el.querySelectorAll('button, input[type="button"], a')).filter(vis);
+    // The claim window is told by the button the B02 reader presses in it
+    // every day — "Billing Logs" — and by its (F6) button. The first probe
+    // looked for a box of class "modal" around an (F6) <button> and found
+    // none on any of five claims that had opened.
+    const F6 = el => press(el).some(b => /\(F6\)/.test(said(b)) || said(b) === 'Billing Logs');
     const claimWindow = () => {
-        const c = Array.from(document.querySelectorAll(MODALISH)).filter(el => vis(el) && F6(el));
-        c.sort((a, b) => (a.innerText || '').length - (b.innerText || '').length);
-        return c[0] || null;
+        const mark = press(document).find(b => said(b) === 'Billing Logs') || press(document).find(b => /\(F6\)/.test(said(b)));
+        if (!mark) return null;
+        // Outward from the button to the box that holds the whole claim: the
+        // nearest one that also holds Cancel and the words "Claim No".
+        let best = null;
+        for (let el = mark.parentElement, hop = 0; el && el !== document.body && hop < 25; el = el.parentElement, hop++) {
+            if (el.querySelector('tr[ng-repeat*="lstClaimReport"]')) break;
+            const whole = /claim\s*no/i.test(el.innerText || '') && press(el).some(b => said(b) === 'Cancel');
+            if (whole) { best = el; if (el.matches(MODALISH)) break; }
+        }
+        return best || mark.closest(MODALISH) || mark.parentElement;
     };
     // The Follow Up Logs window: a box that holds the "Entered By" column
     // and is not the claim window itself.
@@ -76,6 +89,16 @@ COMMON = r"""
     const how = el => !el ? '' : (el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (el.getAttribute('ng-model') ? '[ng-model=' + el.getAttribute('ng-model') + ']' : '')
         + (el.name ? '[name=' + el.name + ']' : '')).slice(0, 90);
 """
+
+WHAT_IS_THERE_JS = r"""() => {
+    // When the claim window is not found: what IS on the screen, by the
+    // names of its controls. Nothing a patient's.
+    const shown = Array.from(document.querySelectorAll(MODALISH)).filter(vis);
+    const labels = Array.from(new Set(press(document).map(said).filter(t => t && t.length <= 28 && !/\d{3,}/.test(t)))).slice(0, 60);
+    return {windows: shown.length, window_classes: Array.from(new Set(shown.map(m => m.tagName.toLowerCase() + '.' + String(m.className || '').trim().split(/\s+/).slice(0, 3).join('.')))).slice(0, 12),
+            billing_logs_button: labels.includes('Billing Logs'), f6_button: labels.some(t => /\(F6\)/.test(t)), cancel_button: labels.includes('Cancel'),
+            says_claim_no: /claim\s*no/i.test((document.body && document.body.innerText) || ''), frames: window.frames.length, buttons: labels};
+}"""
 
 HEADER_JS = r"""() => {
     // The claim's own header: for each label, the control that follows it.
@@ -124,7 +147,6 @@ LOGS_BUTTON_JS = r"""() => {
     const root = claimWindow();
     if (!root) return {clicked: false, why: 'no claim window'};
     const all = Array.from(root.querySelectorAll('button, a, input[type="button"]')).filter(vis);
-    const said = e => txt(e) || e.value || '';
     const billing = all.find(e => said(e) === 'Billing Logs');
     const cands = all.filter(e => said(e) === 'Logs');
     if (!cands.length) return {clicked: false, why: 'no button says Logs', near: all.filter(e => /logs/i.test(said(e))).map(said)};
@@ -259,9 +281,22 @@ def probe_claim(page, claim_id, open_claim, close_claim, shot=False):
         return out
     try:
         t1 = time.time()
-        header, ctx = _in_frames(page, _b04_js(HEADER_JS), lambda g: bool(g and g.get('open')))
+        header, ctx = None, None
+        for _ in range(12):                  # the window is drawn in pieces
+            header, ctx = _in_frames(page, _b04_js(HEADER_JS), lambda g: bool(g and g.get('open')))
+            if ctx:
+                break
+            time.sleep(0.5)
         _say(f'claim {claim_id} · 1. header', header)
         if not ctx:
+            seen = []
+            for frame in logs._contexts(page):
+                try:
+                    seen.append(frame.evaluate(_b04_js(WHAT_IS_THERE_JS)))
+                except Exception as e:
+                    seen.append({'error': str(e)[:80]})
+            _say(f'claim {claim_id} · the claim window was not found; on the screen, frame by frame', seen)
+            _shot(page, f'claim_{claim_id}_not_found')
             return out
         box = ctx.evaluate(_b04_js(BOX_JS)) or {}
         _say(f'claim {claim_id} · 2. Last Updated By box', box)
@@ -344,16 +379,19 @@ def run_surveillance_probe(aws_client, body, login, get_page, open_claim, close_
         _say('eCW', 'login failed')
         return {'ok': False, 'reason': 'eCW login failed'}
     listed = []
-    if reader.open_list(page, since) and grid.lookup(page):
+    # The two extra claims are taken from the first page of the list; then
+    # each claim is opened exactly as "B02 · Read only these claims" opens
+    # it — reader.settle, then the lookup by its number.
+    if extra > 0 and reader.open_list(page, since) and grid.lookup(page):
         rows, _h = grid.read_rows(page)
         listed = [str(r.get('claim_id')) for r in rows if re.fullmatch(r'\d{1,9}', str(r.get('claim_id') or ''))]
         try:
             _say('7. export on the Claims screen (named, not pressed)', page.evaluate(_js(EXPORT_JS)) or 'no control says export, Excel, CSV or download')
         except Exception as e:
             _say('7. export', f'not looked at: {str(e)[:80]}')
-    else:
+    elif extra > 0:
         _say('claims list', 'did not open — only the claims named are looked at')
-        grid.open_claims(page)
+    grid.open_claims(page)
     claims = list(named)
     for c in listed:
         if len(claims) >= len(named) + extra:
