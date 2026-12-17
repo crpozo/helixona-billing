@@ -5,8 +5,10 @@
   "open_questions": {
     "one_day_type": "The sheet says '1 Day' for Ready to Submit (Electronic): calendar (used here) or business day — to be confirmed.",
     "range_3_5": "'3-5 business days' alerts at 5 (limit); 3 is kept as 'early' and not used yet.",
-    "holidays": "Dates in 'holidays' (YYYY-MM-DD) are not counted as business days. None given yet.",
-    "patient": "'Patient' is the most common open status (2,872 claims on 2026-12-16) with 2 business days: most overdue claims are Patient. To decide with the clinic: another limit, or a 'group' of its own. Nothing is changed yet."
+    "holidays": "Dates in 'holidays' (YYYY-MM-DD) are not counted as business days. None given yet."
+  },
+  "decided": {
+    "patient": "'Patient' keeps its TAT of 2 business days and is shown as overdue past it (the clinic, 2026-12-18)."
   },
   "holidays": [],
   "timezone": "America/Los_Angeles",

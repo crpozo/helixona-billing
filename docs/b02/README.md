@@ -45,6 +45,18 @@ task runs, Priority does nothing else.
 `auto_deploy.sh` or `deploy_code.sh`: to keep it updated by the deploy, add
 it to their lists when the bot is installed.
 
+## Decided by the clinic (2026-12-18)
+
+- **"Patient" keeps its TAT of 2 business days** and is shown as overdue past it.
+- **The date a claim was sent is the Claim Submission log's** (Billing Logs →
+  Claim Submission) — also for paper claims. Not the change to "Submitted",
+  not a "Paper claim mailed" note.
+  - Column **Sent**: the last entry of that log (the first is kept: CSV and
+    tooltip), with its channel (paper / electronic) and its payer.
+  - A claim with no entry in that log: the column is empty and says
+    **no submission log**. The change of status is not put in its place —
+    it has its own column, **Submitted**, which is as it was.
+
 ## Not decided yet (configurable in `data/claim_tat.json`)
 
 - `1 Day` (Ready to Submit (Electronic)): calendar here; business?
