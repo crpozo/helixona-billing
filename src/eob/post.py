@@ -869,6 +869,9 @@ def cancel_popups(page):
 
 
 # ------------------------------------------------------------- one check
+UNVERIFIED = 'unverified'      # committed, and the payment could not be read back
+
+
 def post_check(page, item, plan, since, post, tracker=None, policy=None, eob_file=None, verify=None):
     """Enter one planned check. Returns the result dict stored on the item.
 
@@ -1009,10 +1012,16 @@ def post_check(page, item, plan, since, post, tracker=None, policy=None, eob_fil
     if unposted is not None and _d(unposted) is not None and _d(unposted) != 0:
         return {'status': 'unbalanced', 'payment_id': payment_id, 'unposted': str(unposted), **extra,
                 'reason': f"payment {payment_id or '?'} was posted but eCW shows ${unposted} unposted — a mistake to find{tail}"}
-    checked = ' · Unposted 0.00' if unposted is not None and _d(unposted) == 0 else ' · not read back'
-    return {'status': 'posted', 'payment_id': payment_id, **extra,
-            'unposted': '' if unposted is None else str(unposted),
-            'reason': f"payment {payment_id or '?'}: {', '.join(posted)}{checked}{tail}"}
+    if unposted is None or _d(unposted) is None:
+        # Not read back is not "posted": the flow's one check — Unposted = 0
+        # — was not made. It is said as it is, and it counts as posted
+        # nowhere until a person or the next reading of eCW confirms it.
+        _shot(page, f'{check}_not_read_back')
+        return {'status': UNVERIFIED, 'payment_id': payment_id, **extra, 'unposted': '',
+                'reason': f"posted? not read back — check by hand: payment {payment_id or '?'} was committed ({', '.join(posted)}) "
+                          f"and could not be read back in Payments, so Unposted = 0 is not confirmed{tail}"}
+    return {'status': 'posted', 'payment_id': payment_id, **extra, 'unposted': str(unposted),
+            'reason': f"payment {payment_id or '?'}: {', '.join(posted)} · Unposted 0.00{tail}"}
 
 
 # ------------------------------------------------------------------- run

@@ -91,9 +91,12 @@ def stage_of(eob, check_row, policy=None, adjusted=None):
     status = norm_text(eob.get('check_status'))
     if h.get('verdict') == 'posted':
         return 'posted', 'eCW has the payment, nothing left unposted'
+    if h.get('verdict') == 'unposted negative':
+        return 'needs a person', (f"eCW has the payment with ${h.get('ecw_unposted') or '?'} unposted — under zero: more was applied than the check "
+                                  f"holds (an adjusted payment without its reversal, or an overpayment)")
     if h.get('in_ecw'):
         return 'needs a person', f"eCW has the payment with ${h.get('ecw_unposted') or '?'} still unposted — finish it"
-    if res_status in ('incomplete', 'unbalanced'):
+    if res_status in ('incomplete', 'unbalanced', 'unverified'):
         return 'needs a person', str(res.get('reason') or 'the bot created the payment and could not finish it')[:300]
     if res_status in ('posted', 'existing') and eob.get('posted_in_ecw'):
         return 'posted', str(res.get('reason') or 'entered by the bot')[:200]

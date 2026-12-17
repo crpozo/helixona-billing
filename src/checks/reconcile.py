@@ -218,7 +218,14 @@ def reconcile(copies, checks, payments, ecw_checked=True, eras=(), tracker=(), t
         r['bs_bucket'] = bs_bucket(r, today)
         if r['in_ecw']:
             unposted = _d(r['ecw_unposted'])
-            r['verdict'] = 'unposted' if (unposted is not None and unposted > 0) else 'posted'
+            # Unposted under zero is not "posted and matching": more was
+            # applied than the check holds — an adjusted payment whose
+            # reversal is missing, or an overpayment. A person looks.
+            # (Until 2026-12-18 anything not above zero read as posted.)
+            r['verdict'] = UNPOSTED_NEGATIVE if (unposted is not None and unposted < 0) \
+                else 'unposted' if (unposted is not None and unposted > 0) else 'posted'
+            if r['verdict'] == UNPOSTED_NEGATIVE:
+                r['flags'].append(NEGATIVE_FLAG)
         elif not checked(r['check_number']):
             r['verdict'] = 'eCW not checked'
         elif r['in_blue_shield'] and not cashed:
@@ -232,6 +239,12 @@ def reconcile(copies, checks, payments, ecw_checked=True, eras=(), tracker=(), t
 
         if r['in_era'] and r['verdict'] != 'posted':
             r['flags'].append('835 in eCW, not posted')
+        # Every unposted 835 against the payment in eCW, by its check number
+        # (2026-12-18: 136 of the 142 unposted 835s are Blue Shield's, whose
+        # payments the team posts by hand from the EOB — E-post on one of
+        # those would enter the payment twice).
+        if r['in_era']:
+            r['flags'].append(ERA_PAID if r['in_ecw'] else ERA_NOT_PAID if checked(r['check_number']) else ERA_NOT_LOOKED)
         if not r['in_blue_shield']:
             r['flags'].append('other payer')
         # No scan: the check is in hand when the team logged it, when Blue
@@ -253,6 +266,14 @@ def reconcile(copies, checks, payments, ecw_checked=True, eras=(), tracker=(), t
     flag_misreads(by.values())
     rows = sorted(by.values(), key=lambda r: (r['bs_date'] or r['copy_date'] or r['era_dated'] or r['tracker_received'] or '', r['check_number']), reverse=True)
     return rows, summarize(rows)
+
+
+UNPOSTED_NEGATIVE = 'unposted negative'
+NEGATIVE_FLAG = 'unposted negative: possible adjusted payment / overpayment'
+# An unposted 835 beside what eCW's Payments says of the same check.
+ERA_PAID = 'ERA unposted, payment already in eCW'
+ERA_NOT_PAID = 'ERA unposted, no payment in eCW'
+ERA_NOT_LOOKED = 'ERA unposted, eCW not looked up for this check'
 
 
 def near_number(a, b):
@@ -316,6 +337,10 @@ def summarize(rows):
         'checks': len(rows),
         'posted': sum(r.get('verdict') == 'posted' for r in rows),
         'unposted': sum(r.get('verdict') == 'unposted' for r in rows),
+        'unposted_negative': sum(r.get('verdict') == UNPOSTED_NEGATIVE for r in rows),
+        'era_paid_in_ecw': sum(ERA_PAID in flags(r) for r in rows),
+        'era_no_payment': sum(ERA_NOT_PAID in flags(r) for r in rows),
+        'era_not_looked': sum(ERA_NOT_LOOKED in flags(r) for r in rows),
         'not_in_ecw': sum(r.get('verdict') == 'not in eCW' for r in rows),
         'not_cashed': sum(r.get('verdict') == 'not cashed' for r in rows),
         'ecw_unchecked': sum(r.get('verdict') == 'eCW not checked' for r in rows),

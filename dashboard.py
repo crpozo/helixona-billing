@@ -3000,7 +3000,7 @@ window.scrollToEl = function(sel){
         // cashed check with no copy, amounts that disagree. Copy-only checks
         // (other payers), not-yet-cashed ones and an unread eCW are shown in
         // their own tiles, not counted here.
-        const checkMismatch = r => ['not in eCW', 'unposted'].includes(r.verdict)
+        const checkMismatch = r => ['not in eCW', 'unposted', 'unposted negative'].includes(r.verdict)
             || (r.flags || []).some(f => String(f).startsWith('no copy') || String(f).startsWith('in tracker, no scan') || String(f).startsWith('amounts differ') || String(f).startsWith('possible misread')
                                          || String(f).startsWith('cashed by patient') || String(f).startsWith('missing, ask Blue Shield'));
         // The rows the last run wrote: its targets (a test of 1), else
@@ -3068,7 +3068,11 @@ window.scrollToEl = function(sel){
                     tile('not cashed yet', sm.not_cashed, 'not cashed', 'var(--text-muted)', 'wait for the bank'),
                     tile('other payer', sm.other_payer, 'other payer', 'var(--text-muted)', 'not a Blue Shield check'),
                     tile('eCW not checked', sm.ecw_unchecked, 'eCW not checked', 'var(--info)', 'run again'),
+                    ...(sm.unposted_negative ? [tile('unposted under zero', sm.unposted_negative, 'unposted negative', 'var(--bad)', 'adjusted payment or overpayment?')] : []),
                     tile('835 in eCW, not posted', sm.era_unposted, '835 unposted', 'var(--vio2)', 'payer sent it, nobody posted'),
+                    tile('835 unposted, payment in eCW', sm.era_paid_in_ecw, '835 paid', 'var(--warning)', 'E-post would enter it twice'),
+                    tile('835 unposted, no payment in eCW', sm.era_no_payment, '835 not paid', 'var(--vio2)', 'nothing entered for this check'),
+                    ...(sm.era_not_looked ? [tile('835 unposted, eCW not looked up', sm.era_not_looked, '835 not looked', 'var(--info)', 'run the reconciliation again')] : []),
                     tile('in the tracker', sm.in_tracker, 'in tracker', 'var(--info)', 'the team logged it as received'),
                     tile('cashed by patient', sm.bs_cashed_patient, 'bs:cashed by patient', 'var(--bad)', 'Blue Shield check, bill the patient'),
                     tile('missing, ask Blue Shield to reissue', sm.bs_missing, 'bs:missing, ask Blue Shield to reissue', 'var(--bad)', 'issued 45+ days ago, never cashed'),
@@ -3093,6 +3097,9 @@ window.scrollToEl = function(sel){
                 : f === 'in tracker' ? !!r.in_tracker
                 : f === 'other payer' ? (r.flags || []).some(x => x === 'other payer')
                 : f === '835 unposted' ? (r.flags || []).some(x => x.startsWith('835 in eCW'))
+                : f === '835 paid' ? (r.flags || []).some(x => x === 'ERA unposted, payment already in eCW')
+                : f === '835 not paid' ? (r.flags || []).some(x => x === 'ERA unposted, no payment in eCW')
+                : f === '835 not looked' ? (r.flags || []).some(x => x.startsWith('ERA unposted, eCW not looked up'))
                 : f === 'amounts' ? (r.flags || []).some(x => x.startsWith('amounts differ'))
                 : f === 'misread' ? (r.flags || []).some(x => x.startsWith('possible misread'))
                 : r.verdict === f);
@@ -3100,13 +3107,16 @@ window.scrollToEl = function(sel){
                 body.innerHTML = `<tr><td colspan="7" class="empty-state">${data.rows.length ? 'Nothing under this tile.' : 'No reconciliation yet. Use <strong>▶ Run → Reconcile all checks</strong> (or <strong>Test one check</strong>) on the right. If the log stops at Blue Shield’s 2-step, type the e-mailed code in the <strong>Blue Shield code</strong> box.'}</td></tr>`;
                 return;
             }
-            const color = v => v === 'posted' ? 'var(--success)' : v === 'unposted' ? 'var(--warning)' : v === 'not in eCW' ? 'var(--bad)' : v === 'eCW not checked' ? 'var(--info)' : v === '835 only' ? 'var(--vio2)' : 'var(--text-muted)';
+            const color = v => v === 'posted' ? 'var(--success)' : v === 'unposted' ? 'var(--warning)' : v === 'unposted negative' ? 'var(--bad)' : v === 'not in eCW' ? 'var(--bad)' : v === 'eCW not checked' ? 'var(--info)' : v === '835 only' ? 'var(--vio2)' : 'var(--text-muted)';
             const money = v => (v === '' || v == null) ? '' : '$' + Number(String(v).replace(/[^0-9.-]/g, '')).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
             const todo = r => {
                 const out = [];
                 const flags = r.flags || [];
                 if (r.verdict === 'not in eCW') out.push(`<strong>Enter the payment in eCW</strong>${r.has_copy ? ` — the scan is in ${esc(r.copy_folder || 'SharePoint')}` : ''}.`);
                 if (r.verdict === 'unposted') out.push(`<strong>Finish posting</strong>${r.ecw_unposted ? ' ' + money(r.ecw_unposted) : ''} in eCW.`);
+                if (r.verdict === 'unposted negative') out.push(`eCW shows <strong>${esc(r.ecw_unposted)} unposted — under zero</strong>: more was applied than the check holds. An adjusted payment without its reversal, or an overpayment. <strong>Look at the payment in eCW.</strong>`);
+                if (flags.includes('ERA unposted, payment already in eCW')) out.push('eCW holds this check’s 835 unposted <strong>and already has the payment</strong> (entered by hand). <strong>Do not E-post it</strong> — it would enter the payment twice.');
+                if (flags.includes('ERA unposted, no payment in eCW')) out.push('eCW holds this check’s 835 unposted and <strong>has no payment for it</strong>.');
                 if (flags.some(x => x.startsWith('cashed by patient'))) out.push(`<strong>The patient cashed this check</strong>${r.bs_patients ? ' (' + esc(r.bs_patients) + ')' : ''} — bill the patient.`);
                 if (flags.some(x => x.startsWith('missing, ask Blue Shield'))) out.push(`Issued ${esc(r.bs_date || '')}, never cashed, not received — <strong>ask Blue Shield to reissue</strong>.`);
                 if (flags.some(x => x.startsWith('no copy'))) out.push('<strong>Scan the check</strong> into SharePoint › Insurance Checks — the tracker does not list it either.');
@@ -5540,7 +5550,7 @@ def _checks_rows():
                          'checks': [str(r['check_number']) for r in members],
                          'posted': sum(r.get('verdict') == 'posted' for r in members),
                          'problem': str(d.get('copy_problem') or ''),
-                         'attention': sum(r.get('verdict') in ('not in eCW', 'unposted')
+                         'attention': sum(r.get('verdict') in ('not in eCW', 'unposted', 'unposted negative')
                                           or any(str(f).startswith(('amounts differ', 'possible misread')) for f in (r.get('flags') or []))
                                           for r in members)})
     summary = {**summarize(rows), 'unreadable': len(unreadable), 'deposits': dep_rows,

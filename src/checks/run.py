@@ -578,10 +578,14 @@ def run_check_reconcile(aws_client, body, login, get_page):
     copies = [it for it in scan_all(table) if it.get('has_copy')
               and (not targets or norm_check(it.get('check_number')) in targets)]
     known = {norm_check(it.get('check_number')): it for it in scan_all(table)
-             if it.get('verdict') in ('posted', 'unposted', 'not in eCW')}
+             if it.get('verdict') in ('posted', 'unposted', 'unposted negative', 'not in eCW')}
     settled = {ck: it for ck, it in known.items() if it.get('in_ecw') and it.get('verdict') == 'posted'}
     to_check = targets or ({norm_check(q.get('check_eft')) for q in checks} | {norm_check(c.get('check_number')) for c in copies}
-                           | {norm_check(t.get('check_no')) for t in tracker_rows})
+                           | {norm_check(t.get('check_no')) for t in tracker_rows}
+                           # The checks of the 835s eCW holds unposted (as the last run
+                           # read them): each is looked up in Payments too, so an 835
+                           # whose payment is already in eCW is told from one without.
+                           | {norm_check(it.get('check_number')) for it in scan_all(table) if it.get('in_era')})
     to_check = {k for k in to_check if k}
     payments, checked = [], set()
     ecw_in = False   # signed in to eCW this run
