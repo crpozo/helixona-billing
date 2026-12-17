@@ -80,7 +80,12 @@ printf '%s\n%s\n%s\n' "$new" "$BRANCH" "$(date -u '+%Y-%m-%d %H:%M UTC')" > "$st
 # (2026-12-07) carried the staging folder's 0700 root onto /opt/helixona-agent
 # and the dashboard, which runs as another user, could not enter it.
 mode_before=$(stat -c '%a' "$LIVE")
-( cd "$stage" && tar -c --exclude=tests.log . ) | tar -x -C "$LIVE" --no-same-owner --no-same-permissions --no-overwrite-dir \
+# Only what the commit holds, plus DEPLOYED — never what the test run left in
+# the staging folder. A data/.admin_key made there replaced the host's on
+# every deploy and signed everyone out of the dashboard (2026-12-17).
+git -C "$SRC" ls-tree -r --name-only -z FETCH_HEAD > "$stage/.deploy_files" || { say "❌ could not list $new"; note "$new" failed "could not list files"; exit 1; }
+printf 'DEPLOYED\0' >> "$stage/.deploy_files"
+( cd "$stage" && tar -c --null -T .deploy_files ) | tar -x -C "$LIVE" --no-same-owner --no-same-permissions --no-overwrite-dir \
   || { say "❌ copy failed"; note "$new" failed "copy failed"; exit 1; }
 chmod "$mode_before" "$LIVE" 2>/dev/null || true
 case "$(stat -c '%a' "$LIVE")" in *5|*7) ;; *) chmod 755 "$LIVE";; esac

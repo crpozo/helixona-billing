@@ -61,7 +61,11 @@ RESULTS_JS = r"""(() => {
         if (!best || rows.length > best.rows.length) best = {hdrs, rows};
     }
     const body = (document.body && document.body.innerText) || '';
-    const form = Array.from(document.querySelectorAll('mat-error, .mat-error, [role="alert"], .error-message')).map(txt).filter(t => t && t.length < 120).slice(0, 6);
+    // A refusal is a FIELD's own validation message ("Enter 4 or more
+    // characters"): a mat-error inside a form field. A note of the page
+    // ("To get more information about missing claims…") is not one.
+    const form = Array.from(document.querySelectorAll('mat-form-field mat-error, .mat-form-field .mat-error, mat-form-field .mat-mdc-form-field-error'))
+        .filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }).map(txt).filter(t => t && t.length < 80).slice(0, 6);
     const search = Array.from(document.querySelectorAll('button')).find(b => txt(b) === 'Search');
     if (best) { best.errors = form; best.search_disabled = !!search && (search.disabled || search.getAttribute('aria-disabled') === 'true'); }
     const showing = (body.match(/showing\s+[\d,]+\s*[–-]\s*[\d,]+\s+of\s+[\d,]+\s+claims?/i) || [''])[0];
@@ -93,6 +97,19 @@ SELECTS_JS = r"""(() => {
         return {i, shown: r.width > 0 && r.height > 0, name: ((lab ? txt(lab) : '') || el.getAttribute('aria-label') || el.getAttribute('formcontrolname') || el.getAttribute('placeholder') || '').slice(0, 60),
                 value: value.slice(0, 60)};
     }).filter(d => d.shown);
+})"""
+
+SET_BOX_JS = r"""(([i, value]) => {
+    // Put a value in a box the way the page's own code hears it: the
+    // input's native setter, then input, change and blur — what a date
+    // picker needs when the typing did not take.
+    const el = Array.from(document.querySelectorAll('input'))[i];
+    if (!el) return false;
+    const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+    el.focus();
+    set.call(el, value);
+    for (const ev of ['input', 'change', 'blur']) el.dispatchEvent(new Event(ev, {bubbles: true}));
+    return (el.value || '') === value;
 })"""
 
 BOX_VALUES_JS = r"""((idx) => {
@@ -202,44 +219,93 @@ def form_selects(page):
         return []
 
 
-def _choose(page, index, pattern):
-    """Open the drop-down at `index` and take the option that matches →
-    (the options it offered, the one taken or '')."""
-    sels = page.query_selector_all('mat-select, select, [role="combobox"]')
-    if index >= len(sels):
-        return [], ''
-    sels[index].scroll_into_view_if_needed()
-    sels[index].click()
-    time.sleep(1.0)
-    offered = page.evaluate(r"""(() => Array.from(document.querySelectorAll('mat-option, [role="option"]')).map(o => (o.textContent || '').trim()))""") or []
-    want = next((o for o in offered if re.search(pattern, o, re.I)), '')
-    took = bool(want) and page.evaluate(r"""((wanted) => { for (const o of document.querySelectorAll('mat-option, [role="option"]')) {
-        if ((o.textContent || '').trim() === wanted) { o.click(); return true; } } return false; })""", want)
-    if not took:
-        page.keyboard.press('Escape')
-    time.sleep(0.5)
-    return offered[:12], want if took else ''
-
-
 def date_kind(page, out):
-    """The dates asked for are dates of service. If the form has a
-    drop-down for the KIND of date (service, received, payment) and it is
-    on anything else — another bot searches by payment date — it is put
-    on the date of service. Written down either way."""
-    for sel in form_selects(page):
-        both = f"{sel['name']} {sel['value']}"
-        if not re.search(r'\bdate', both, re.I):
-            continue
-        if re.search(r'service', sel['value'], re.I):
-            out['date kind'] = f"{sel['name'] or 'drop-down'}: {sel['value']} (as found)"
-            return
-        offered, took = _choose(page, sel['i'], r'service')
-        out['date kind'] = f"{sel['name'] or 'drop-down'}: was {sel['value']!r}, offered {offered}, " + (f"set to {took!r}" if took else 'NO date-of-service option — left as it was')
-        return
-    out['date kind'] = 'no drop-down for the kind of date on the form'
+    """Is there a drop-down for a KIND of date, and what is it on — written
+    down, never opened. The portal's one ("Status/payment date": Status
+    change / Payment date) rules the second pair of date boxes, which this
+    search leaves empty; the dates of service are the first pair."""
+    kinds = [f"{sel['name'] or 'drop-down'}: {sel['value'] or '(nothing chosen)'}" for sel in form_selects(page) if re.search(r'\bdate', f"{sel['name']} {sel['value']}", re.I)]
+    out['date kind'] = '; '.join(kinds) + ' — left as found' if kinds else 'no drop-down for the kind of date on the form'
+
+
+def _held(page, i):
+    try:
+        return ((page.evaluate(BOX_VALUES_JS, [i]) or [''])[0] or '').strip()
+    except Exception:
+        return None
+
+
+def set_box(page, handle, i, value):
+    """Put `value` in the box at input index `i` and see that it stayed →
+    True/False. 2026-12-17: the second claim's dates did not take — the
+    boxes kept the first claim's date and the search ran with it. Three
+    ways, each checked: empty the box and type; select all, delete and
+    type; the value set in the page with the events a date picker hears."""
+    same = lambda: (_held(page, i) or '').lower() == str(value).strip().lower()
+    try:
+        handle.fill('')
+        if value:
+            handle.type(value, delay=40)
+        page.keyboard.press('Tab')
+        time.sleep(0.3)
+        if same():
+            return True
+    except Exception:
+        pass
+    try:
+        page.keyboard.press('Escape')              # a calendar left open over the box
+        _type_into(page, handle, value)
+        if same():
+            return True
+    except Exception:
+        pass
+    try:
+        page.evaluate(SET_BOX_JS, [i, value])
+        time.sleep(0.3)
+    except Exception:
+        pass
+    return same()
+
+
+# A note the portal shows with an empty answer. Not a refusal of the form.
+NOTHING_NOTE = 'missing claims or claims that are more than 5 years old'
+EMPTY_IS_NONE_S = 8
+# The boxes a search of ours may fill, and so the ones emptied when it does not.
+OURS_RX = r'date|\bstart\b|\bend\b|member|subscriber|patient|last name|first name'
+
+
+def no_claims(page, rows):
+    """The portal answered "none": its own words for it, or no row and the
+    note it shows with an empty answer."""
+    if _no_results(page):
+        return True
+    if rows:
+        return False
+    try:
+        return NOTHING_NOTE in page.inner_text('body').lower()
+    except Exception:
+        return False
 
 
 def search(page, start='', end='', member='', last='', first=''):
+    """One search, on a form made ready: see _search. If a box did not take
+    its value the form is loaded again and filled once more; a search is
+    never pressed with a box holding something else."""
+    out = {}
+    for attempt in (1, 2):
+        out = _search(page, start, end, member, last, first)
+        if not out.get('box_failed'):
+            break
+        out['why'] = f"{out['box_failed']} did not take its value" + (' — the form was loaded again' if attempt == 1 else ', twice — Search was not pressed')
+        try:
+            page.goto('about:blank')                # a full load, not the page's own memory of the form
+        except Exception:
+            pass
+    out['attempts'] = attempt
+    return out
+
+
+def _search(page, start='', end='', member='', last='', first=''):
     """Fill the form — the dates of service from `start` to `end` (MM/DD/YYYY;
     none = no dates) and, if given, the "Member ID/Subscriber ID/Patient
     number" box or the two name boxes — and Search. Returns {'filled' (names
@@ -254,11 +320,15 @@ def search(page, start='', end='', member='', last='', first=''):
     # The list the page opens with: its count line and its first rows.
     sig = lambda g: ((g.get('showing') or ''), len(g.get('rows') or []), tuple(' '.join(r[:4]) for r in (g.get('rows') or [])[:3]))
     before = sig(page.evaluate(RESULTS_JS) or {})
+    try:
+        note_fixed = NOTHING_NOTE in page.inner_text('body').lower()     # there before any search: it says nothing
+    except Exception:
+        note_fixed = False
     date_kind(page, out)
     out['selects'] = {(s['name'] or f"drop-down {s['i']}"): s['value'] for s in form_selects(page)}
     fields = form_fields(page)
     handles = page.query_selector_all('input')
-    dated = [f for f in fields if re.search(r'date|start|end|from\b|\bto\b', f['name'], re.I)]
+    dated = [f for f in fields if re.search(r'date|\bstart\b|\bend\b', f['name'], re.I)]
     # Two pairs of date boxes may be on the form: dates of service first,
     # status / payment dates second. The first pair is the one filled.
     start_box = _field(fields, r'start') or (dated[0] if dated else None)
@@ -266,9 +336,30 @@ def search(page, start='', end='', member='', last='', first=''):
     typed = []
 
     def put(name, box, value):
-        _type_into(page, handles[box['i']], value)
+        if not set_box(page, handles[box['i']], box['i'], value) and not out.get('box_failed'):
+            out['box_failed'] = name
         typed.append([name, box['i'], value])
         out['filled'].append(name)
+
+    # First, every box of ours that this search does not fill is emptied:
+    # the portal keeps the last search's values on the form, and a name or
+    # a number left behind would narrow this one. (The status / payment
+    # dates, the second pair, are always left empty.)
+    using = set()
+    if member:
+        using |= {b['i'] for b in [_field(fields, r'member id|subscriber|patient number')] if b}
+    if last:
+        using |= {b['i'] for b in (_field(fields, r'last name'), _field(fields, r'first name')) if b}
+    if start and start_box and end_box:
+        using |= {start_box['i'], end_box['i']}
+    for f in fields:
+        if f['i'] in using or not re.search(OURS_RX, f['name'], re.I) or not _held(page, f['i']):
+            continue
+        was = _held(page, f['i']) if f in dated else 'a value'
+        emptied = set_box(page, handles[f['i']], f['i'], '')
+        out.setdefault('boxes emptied first', []).append(f"{f['name'][:40]} (#{f['i']}) held {was}" + ('' if emptied else ' — AND DID NOT EMPTY'))
+        if not emptied and not out.get('box_failed'):
+            out['box_failed'] = f"{f['name'][:40]} (#{f['i']}), to be emptied,"
 
     if member:
         box = _field(fields, r'member id|subscriber|patient number')
@@ -293,20 +384,18 @@ def search(page, start='', end='', member='', last='', first=''):
         out['arrived'] = page.evaluate(VALUES_JS, typed) or {}
     except Exception:
         out['arrived'] = {}
-    # What every date box holds as Search is pressed — a date left in a box
-    # this search did not fill (a payment date of an earlier search) is
-    # taken out first, and said.
+    # What every date box holds as Search is pressed.
     try:
-        used = {start_box['i'], end_box['i']} if (start and start_box and end_box) else set()
-        held = page.evaluate(BOX_VALUES_JS, [f['i'] for f in dated]) or []
-        for f, value in zip(dated, held):
-            if value and f['i'] not in used:
-                _type_into(page, handles[f['i']], '')
-                out.setdefault('dates taken out', []).append(f"{f['name'][:40]} (#{f['i']}) held {value}")
         held = page.evaluate(BOX_VALUES_JS, [f['i'] for f in dated]) or []
         out['date boxes'] = {f"{f['name'][:40]} (#{f['i']})": value for f, value in zip(dated, held)}
     except Exception:
         pass
+    if not out.get('box_failed'):
+        wrong = [name for name, ok in out['arrived'].items() if not ok]
+        if wrong:
+            out['box_failed'] = wrong[0]
+    if out.get('box_failed'):
+        return out                                  # Search is not pressed with a box holding something else
     state = page.evaluate(RESULTS_JS) or {}
     out['form_errors'] = state.get('errors') or []
     out['search_disabled'] = bool(state.get('search_disabled'))
@@ -329,20 +418,26 @@ def search(page, start='', end='', member='', last='', first=''):
     # And it has ANSWERED only when the list has stopped moving: an empty
     # table while the portal is still fetching is not "none".
     deadline = time.time() + 45
-    last_seen, still = None, 0
+    last_seen, still, empty_since = None, 0, None
     while time.time() < deadline:
         time.sleep(0.7)
         now = page.evaluate(RESULTS_JS) or {}
-        none = _no_results(page)
-        if not (none or sig(now) != before):
+        said_none = _no_results(page) or (not note_fixed and no_claims(page, now.get('rows')))
+        if not (said_none or sig(now) != before):
             continue
         out['ran'] = True
+        quiet = not now.get('rows') and not now.get('loading')
+        empty_since = (empty_since or time.time()) if quiet else None
+        # "None" is the portal's own word for it — or, where it has none, a
+        # list that stays empty and still for EMPTY_IS_NONE_S seconds.
+        none = said_none or (empty_since is not None and time.time() - empty_since >= EMPTY_IS_NONE_S)
         answered = (bool(now.get('rows')) or none) and not now.get('loading')
         seen = (sig(now), none)
         still = still + 1 if (answered and seen == last_seen) else 0
         last_seen = seen
         if still >= 2:                              # the same answer three reads running
             out['settled'] = True
+            out['none'] = bool(none and not now.get('rows'))
             break
     if not out['ran']:
         now = page.evaluate(RESULTS_JS) or {}
@@ -402,7 +497,7 @@ def read_results(page, patient=None):
                      'check': re.sub(r'\D', '', cell('check')),
                      'mine': same_person(cells[who + shift] if who >= 0 and 0 <= who + shift < len(cells) else '', *patient) if patient else None})
     return {'rows': rows, 'showing': got.get('showing') or '', 'columns': hdrs, 'buttons': got.get('buttons') or [],
-            'none': not rows and _no_results(page), 'mapped': {k: v for k, v in ix.items()}, 'total': total_of(got.get('showing'))}
+            'none': not rows and no_claims(page, rows), 'mapped': {k: v for k, v in ix.items()}, 'total': total_of(got.get('showing'))}
 
 
 def total_of(showing):

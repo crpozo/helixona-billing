@@ -9,7 +9,9 @@ numbers are stand-ins that end as the real ones do.
 import os
 import random
 import re
+import json
 import unittest
+from unittest import mock
 from datetime import date
 
 from src.payerstatus import portal, probe, rules
@@ -121,6 +123,81 @@ class TheDetailIsReadWholeOrNotAtAll(unittest.TestCase):
         self.assertEqual((rules.dollars(6029), rules.dollars(0), rules.dollars(None)), ('$60.29', '$0.00', ''))
 
 
+class FakeForm:
+    """The portal's search form as far as portal.search goes: seven boxes
+    that keep their values from one search to the next, as the portal's do.
+    sticky: a date box that holds a date ignores typing (only the page's own
+    setter moves it). deaf: it ignores that too."""
+    NAMES = ['Member ID/Subscriber ID/Patient number', 'Last name', 'First name', 'Start date | MM/DD/YYYY', 'End date | MM/DD/YYYY',
+             'Start date | Status/payment', 'End date | Status/payment']
+
+    def __init__(self, sticky=False, deaf=False, note=False):
+        self.values = [''] * 7
+        self.sticky, self.deaf, self.deaf_now, self.note = sticky, deaf, False, note
+        self.pressed, self.searched, self.focus = [], False, None
+        self.keyboard = mock.Mock()
+        self.keyboard.type.side_effect = lambda text, delay=0: self._key(self.focus, text)
+        self.keyboard.press.side_effect = lambda k: self._key(self.focus, '') if k == 'Backspace' else None
+        self.url = ''
+
+    def _key(self, i, text, clear=False):
+        if i is None:
+            return
+        if self.sticky and 3 <= i <= 4 and (self.values[i] or self.deaf_now) and not clear:
+            return
+        if self.sticky and 3 <= i <= 4 and self.values[i] and clear:
+            return
+        self.values[i] = text if (clear or not text) else self.values[i] + text
+
+    def goto(self, url, **kw):
+        self.url, self.searched = url, False
+
+    def query_selector(self, sel):
+        return object()
+
+    def query_selector_all(self, sel):
+        form = self
+
+        class Box:
+            def __init__(self, i): self.i = i
+            def fill(self, v): form._key(self.i, v, clear=True)
+            def type(self, v, delay=0): form._key(self.i, v)
+            def click(self, **kw): form.focus = self.i
+        return [Box(i) for i in range(7)]
+
+    def inner_text(self, sel):
+        return 'To get more information about missing claims or claims that are more than 5 years old, contact us.' if (self.note and self.searched) else ''
+
+    def locator(self, *a, **kw):
+        form = self
+        btn = mock.Mock()
+        def click(**kw):
+            form.pressed.append(list(form.values)); form.searched = True
+        btn.first.click.side_effect = click
+        return btn
+
+    def evaluate(self, js, arg=None):
+        if js is portal.FIELDS_JS:
+            return [{'i': i, 'shown': True, 'type': 'text', 'name': n} for i, n in enumerate(self.NAMES)]
+        if js is portal.SELECTS_JS:
+            return [{'i': 0, 'shown': True, 'name': 'Status/payment date', 'value': ''}]
+        if js is portal.BOX_VALUES_JS:
+            return [self.values[i] for i in arg]
+        if js is portal.VALUES_JS:
+            return {name: self.values[i].lower() == str(v).lower() for name, i, v in arg}
+        if js is portal.SET_BOX_JS:
+            if not (self.deaf and self.deaf_now and 3 <= arg[0] <= 4):
+                self.values[arg[0]] = arg[1]
+            return self.values[arg[0]] == arg[1]
+        if js is portal.RESULTS_JS:
+            if not self.searched:
+                return {'hdrs': ['Claim number'], 'rows': [['IN PROCESS', 'Z1', 'Medical', '12/01/2026']] * 50, 'showing': 'Showing 1–50 of 7,099 claims', 'errors': [], 'loading': False}
+            if self.note:
+                return {'hdrs': ['Claim number'], 'rows': [], 'showing': '', 'errors': [], 'loading': False}
+            return {'hdrs': ['Claim number'], 'rows': [['FINALIZED', 'X1', 'Medical', self.values[3]]] * 3, 'showing': 'Showing 1–3 of 3 claims', 'errors': [], 'loading': False}
+        return []
+
+
 class OnlyRead(unittest.TestCase):
     def test_what_is_never_pressed_in_the_portal(self):
         src = open(os.path.join(ROOT, 'src', 'payerstatus', 'portal.py'), encoding='utf-8').read()
@@ -129,13 +206,10 @@ class OnlyRead(unittest.TestCase):
             self.assertTrue(any(label in n for n in portal.NEVER_PRESS))
             self.assertNotIn(f'has-text("{label}', code)
             self.assertNotIn(f"'{label}'", code)
-        # What is clicked: Search (two ways to find the button), the form's
-        # drop-down for the kind of date and its "service" option, and, in
-        # the claim's own row, the claim number.
-        self.assertEqual(len(re.findall(r'\.click\(', code)), 5)
-        chooser = code.split('def date_kind(', 1)[1].split('\ndef ', 1)[0]
-        self.assertIn("if not re.search(r'\\bdate', both, re.I):", chooser, 'only a drop-down about dates is ever opened')
-        self.assertIn("_choose(page, sel['i'], r'service')", chooser)
+        # What is clicked: Search (two ways to find the button) and, in the
+        # claim's own row, the claim number. No drop-down is opened.
+        self.assertEqual(len(re.findall(r'\.click\(', code)), 3)
+        self.assertNotIn('mat-option', code)
         self.assertIn("page.locator('button', has_text=re.compile(r'^\\s*Search\\s*$'))", code)
         opener = code.split('def open_detail(', 1)[1].split('\nLINE_COLS', 1)[0]
         self.assertEqual(len(re.findall(r'\.click\(', opener)), 1)
@@ -172,11 +246,15 @@ class OnlyRead(unittest.TestCase):
         self.assertEqual(len(portal.for_this_visit({'rows': FIVE}, DOS)), 5)
         self.assertEqual(portal.total_of('Showing 1–50 of 7,099 claims'), 7099)
         src = open(os.path.join(ROOT, 'src', 'payerstatus', 'portal.py'), encoding='utf-8').read()
-        self.assertIn("if not (none or sig(now) != before):", src, 'the search has run when the opening list is no longer the one on the screen')
+        self.assertIn("if not (said_none or sig(now) != before):", src, 'the search has run when the opening list is no longer the one on the screen')
         # 2026-12-17, claims 2524 and 4886: "none" on every way. A table
         # emptied while the portal fetches is not an answer — the same
         # answer three reads running is.
         self.assertIn("answered = (bool(now.get('rows')) or none) and not now.get('loading')", src)
+        # A note that is on the page before any search says nothing; then
+        # "none" is a list that stays empty for a while, not for an instant.
+        self.assertIn("said_none = _no_results(page) or (not note_fixed and no_claims(page, now.get('rows')))", src)
+        self.assertEqual(portal.EMPTY_IS_NONE_S, 8)
         self.assertIn('if still >= 2:', src)
         # "Enter 4 or more characters": refused by the form, nothing to wait for.
         self.assertIn("out['why'] = f\"the form refuses it: {out['form_errors']}\"", src)
@@ -211,6 +289,58 @@ class OnlyRead(unittest.TestCase):
         self.assertIn('location.pathname', portal.AFTER_CLICK_JS)
         self.assertNotIn('location.href', portal.AFTER_CLICK_JS, 'the path only: the query may carry the claim')
         self.assertNotIn('href', opener.split('tries.append(', 1)[1].split(')', 1)[0])
+
+    def test_a_note_of_the_page_is_not_a_refusal(self):
+        # 2026-12-17, claims 2524 and 4886: every search "not run: the form
+        # refuses it: ['To get more information about missing claims or
+        # claims that are more than 5 years old, contact us.']".
+        self.assertNotIn('[role="alert"]', portal.RESULTS_JS.split('const form = ', 1)[1].split(';', 1)[0])
+        self.assertIn('mat-form-field mat-error', portal.RESULTS_JS)
+        self.assertIn(portal.NOTHING_NOTE, 'To get more information about missing claims or claims that are more than 5 years old, contact us.'.lower())
+        form = FakeForm(note=True)
+        with mock.patch.object(portal.time, 'sleep'):
+            ran = portal.search(form, '01/20/2026', '01/20/2026', last='Roe', first='Mary')
+            self.assertTrue(ran['ran'], ran)
+            self.assertEqual(ran['form_errors'], [])
+            self.assertTrue(portal.read_results(form)['none'], 'no row and the note: the portal found none')
+
+    def test_two_claims_running_with_different_dates_of_service(self):
+        # 2026-12-17: claim 2524 was searched with claim 136's date — the
+        # date boxes kept 08/14/2025 and the typing did not take.
+        for sticky in (False, True):
+            form = FakeForm(sticky=sticky)
+            with mock.patch.object(portal.time, 'sleep'):
+                one = portal.search(form, '08/14/2025', '08/14/2025', last='Roe', first='Mary')
+                two = portal.search(form, '01/20/2026', '01/20/2026', member='2524')
+            self.assertEqual(form.pressed[0][3:5], ['08/14/2025', '08/14/2025'])
+            self.assertEqual(form.pressed[1], ['2524', '', '', '01/20/2026', '01/20/2026', '', ''], 'the second claim with its own dates, and no name left from the first')
+            self.assertEqual(set(two['arrived'].values()), {True})
+            self.assertEqual(list(two['date boxes'].values()), ['01/20/2026', '01/20/2026', '', ''])
+            self.assertTrue(one['ran'] and two['ran'])
+            self.assertEqual(len(two['boxes emptied first']), 2)
+            self.assertNotIn('Roe', json.dumps(two))
+
+    def test_search_is_not_pressed_with_a_box_that_holds_something_else(self):
+        form = FakeForm(sticky=True, deaf=True)
+        with mock.patch.object(portal.time, 'sleep'):
+            portal.search(form, '08/14/2025', '08/14/2025')
+            form.deaf_now = True
+            two = portal.search(form, '01/20/2026', '01/20/2026')
+        self.assertEqual(len(form.pressed), 1, 'only the first search was pressed')
+        self.assertFalse(two['ran'])
+        self.assertEqual(two['attempts'], 2, 'the form was loaded again once')
+        self.assertIn('did not take its value', two['why'])
+
+    def test_a_test_run_leaves_no_key_behind(self):
+        # The deploy tests the new code in a staging folder and copies it
+        # over the live one: a key made by a test run signed everyone out.
+        src = open(os.path.join(ROOT, 'run_tests.py'), encoding='utf-8').read()
+        self.assertIn("os.environ.setdefault('DASHBOARD_ADMIN_KEY',", src)
+        sh = open(os.path.join(ROOT, 'infra', 'auto_deploy.sh'), encoding='utf-8').read() if os.path.exists(os.path.join(ROOT, 'infra', 'auto_deploy.sh')) \
+            else open(os.path.join(ROOT, 'auto_deploy.sh'), encoding='utf-8').read()
+        self.assertIn('ls-tree -r --name-only -z FETCH_HEAD', sh, 'only what the commit holds is copied to the live folder')
+        self.assertIn('tar -c --null -T .deploy_files', sh)
+        self.assertNotIn('tar -c --exclude=tests.log .', sh)
 
     def test_the_code_of_the_two_step_is_not_written_to_the_journal(self):
         for name in (('utils', 'gmail_mfa.py'), ('blueshield', 'session.py'), ('main.py',)):

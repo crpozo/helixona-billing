@@ -162,13 +162,14 @@ def probe_portal_claim(page, cid, claim, first):
         mine = portal.for_this_visit(got, want)
         if by_member:
             mine = [r for r in mine if r.get('mine')]
-        verdict = ('not run: ' + ran['why']) if not ran['ran'] else 'the portal found none' if got.get('none') else \
+        verdict = ('not run: ' + ran['why']) if not ran['ran'] else 'the portal found none' if (not got['rows'] and (ran.get('none') or got.get('none'))) else \
             f"{len(mine)} row(s) of this visit" + ('' if mine or not got['rows'] else ' — none of the rows is of this visit')
         if ran['ran'] and ran.get('settled') is False:
             verdict += ' · the list was still loading after 45 s'
         tried.append({'way': how, 'boxes filled': ran['filled'], 'each value arrived': ran['arrived'], 'dates asked': ran['dates'],
                       'date boxes when Search was pressed': ran.get('date boxes'), 'kind of date': ran.get('date kind'), 'drop-downs': ran.get('selects'),
-                      **({'dates taken out of other boxes': ran['dates taken out']} if ran.get('dates taken out') else {}),
+                      **({'boxes emptied first': ran['boxes emptied first']} if ran.get('boxes emptied first') else {}),
+                      **({'form loaded again': True} if ran.get('attempts', 1) > 1 else {}),
                       'showing': got.get('showing') or '', 'rows on screen': len(got['rows']), 'result': verdict, 'seconds': round(time.time() - ts, 1),
                       **({'dates of service on the list': portal.dates_seen(got)} if got['rows'] and not mine else {}),
                       **({'form says': ran['form_errors']} if ran.get('form_errors') else {})})

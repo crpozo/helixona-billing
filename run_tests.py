@@ -24,6 +24,12 @@ os.environ.setdefault('AWS_ACCESS_KEY_ID', 'test')
 os.environ.setdefault('AWS_SECRET_ACCESS_KEY', 'test')
 os.environ.setdefault('AWS_REGION', 'us-west-2')
 os.environ.setdefault('SQS_QUEUE_URL', 'https://sqs.test/q')
+# The dashboard signs its PIN cookie with a key kept in data/.admin_key and
+# makes one when there is none. A test run must not: the deploy tests the new
+# code in a staging folder and copies that folder over the live one, so a key
+# made here replaced the host's on every deploy and signed everyone out
+# (2026-12-17).
+os.environ.setdefault('DASHBOARD_ADMIN_KEY', 'test-run-key-not-a-secret')
 
 
 def main():
