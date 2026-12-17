@@ -142,6 +142,83 @@ class TheDescriptionIsCutWhereBothSidesAreStatuses(unittest.TestCase):
         self.assertFalse(rules.parse_submission('Changed From: Submitted to Pending')['ok'])
 
 
+class WhatTheFirstBatchCouldNotCut(unittest.TestCase):
+    """2026-12-16, 300 claims: UNPARSED_DESCRIPTION on 57 of the 261 read."""
+
+    def test_the_suffix_of_the_b04_call(self):
+        got = rules.parse_change('Changed from Claim sent via Symplisend to Ready to Submit to Symplisend (Source : Claim, Trigger Detail: User Action)')
+        self.assertEqual((got['ok'], got['from'], got['to']), (True, 'Claim sent via Symplisend', 'Ready to Submit to Symplisend'))
+        got = rules.parse_change('Changed from Claim sent via Symplisend to Ready to Submit (Electronic) (Source : Claim, Trigger Detail: User Action)')
+        self.assertEqual(got['to'], 'Ready to Submit (Electronic)')
+
+    def test_the_statuses_the_clinic_no_longer_works_in(self):
+        for name in ('To Billing Team', 'To Credentialing', 'EV Pending', 'To Karina', 'To AM Team', 'Waiting for Denial', 'Submitted to Symplisend',
+                     'Paid', 'Requires review - eligibility', 'Revision required - Symplisend'):
+            self.assertEqual(rules.canonical(name.upper()), name)
+            self.assertNotIn(rules.norm(name), TAT['table'], 'known, with no TAT')
+        for text, frm, to in (('Changed From: To Billing Team to To Credentialing', 'To Billing Team', 'To Credentialing'),
+                              ('Changed From: Submitted to Symplisend to Submitted', 'Submitted to Symplisend', 'Submitted'),
+                              ('Changed From: Pending to Submitted to Symplisend', 'Pending', 'Submitted to Symplisend'),
+                              ('Changed From: Paid to Paid to Patient', 'Paid', 'Paid to Patient'),
+                              ('Changed From: EV Pending to Ready to Submit (Electronic)', 'EV Pending', 'Ready to Submit (Electronic)')):
+            got = rules.parse_change(text)
+            self.assertEqual((got['ok'], got['from'], got['to']), (True, frm, to), text)
+
+    def test_an_old_name_it_came_from_does_not_lose_the_status_it_went_to(self):
+        got = rules.parse_change('Changed From: Some Old Queue to Insurance Accepted')
+        self.assertEqual((got['ok'], got['from'], got['to'], got['unknown_from']), (True, 'Some Old Queue', 'Insurance Accepted', 'Some Old Queue'))
+        dg = rules.digest(rows_of([('03-01-2026 10:00:00', 'Changed From: Some Old Queue to Insurance Accepted')]), [])
+        self.assertEqual((dg['unparsed'], dg['unknown_statuses'], dg['last_change_to']), ([], ['Some Old Queue'], 'Insurance Accepted'))
+        # The status it went TO must be known: that one is never guessed.
+        self.assertFalse(rules.parse_change('Changed From: Pending to Some New Queue')['ok'])
+        self.assertFalse(rules.parse_change('Changed From: Somewhere to Paid to Patient')['ok'], 'two ways to cut it: not chosen')
+
+    def test_claims_read_before_are_set_right_from_the_ledger(self):
+        # Their logs are in the ledger: eCW is not opened again for them.
+        table = _Table()
+        pairs = [('06-01-2026 10:00:00', 'Changed From: To Billing Team to Insurance Accepted'),
+                 ('05-01-2026 10:00:00', 'Changed From: Submitted to To Billing Team'),
+                 ('04-01-2026 10:00:00', 'Changed From: Pending to Submitted')]
+        # As the first batch stored it: the two lines with the name it did
+        # not know were not cut, so the last change it saw was the oldest.
+        dg = rules.digest(rows_of(pairs[2:]), [])
+        dg['status_log'] = [{'at': rules.iso(rules.parse_dt(a)), 'user': 'someone (su)', 'text': t, 'from': '', 'to': '', 'ok': False} for a, t in pairs[:2]] + dg['status_log']
+        dg['unparsed'] = [t for _a, t in pairs[:2]]
+        self.assertEqual(dg['last_change_to'], 'Submitted')
+        table.put_item({'item_id': 'claim#191', 'claim_id': '191', 'status': 'Insurance Accepted', 'logs_read_at': 'x', 'status_complete': True,
+                        'list_status_at_read': 'Insurance Accepted', **dg})
+        before = rules.assess(table.items['claim#191'], date(2026, 12, 16), TAT)
+        self.assertEqual(sorted(before['exceptions']), [rules.STATUS_MISMATCH, rules.UNPARSED_DESCRIPTION], 'as claim 191 stood')
+        known = reader.load_snapshots(table)
+        self.assertEqual(reader.read_again_from_the_ledger(table, known), 1)
+        after = rules.assess(table.items['claim#191'], date(2026, 12, 16), TAT)
+        self.assertEqual((after['exceptions'], after['last_change_at'], after['submitted_at']), ([], '2026-06-01 10:00:00', '2026-04-01 10:00:00'))
+        self.assertEqual(reader.read_again_from_the_ledger(table, reader.load_snapshots(table)), 0, 'nothing left to set right')
+
+    def test_each_text_not_cut_is_written_once_with_its_count(self):
+        table = _Table()
+        known = {'1': {'unparsed': ['Changed From: A to B'], 'unknown_statuses': ['Old Queue']},
+                 '2': {'unparsed': ['Changed From: A to B', 'Moved'], 'unknown_statuses': []}, '3': {}}
+        with mock.patch.object(reader.logger, 'info') as info:
+            self.assertEqual(reader.what_cannot_be_cut(table, known), (2, 1))
+        said = '\n'.join(str(c.args[0]) for c in info.call_args_list)
+        self.assertEqual(said.count('Changed From: A to B'), 1)
+        self.assertIn('UNPARSED (2 claim(s)): Changed From: A to B', said)
+        self.assertIn('UNKNOWN STATUS in a log (1 claim(s)): Old Queue', said)
+        self.assertEqual(table.items['_unparsed']['texts'][0], {'text': 'Changed From: A to B', 'claims': 2})
+
+    def test_a_status_can_be_set_apart_in_the_file(self):
+        # "Patient": 2,872 open claims at 2 business days. Nothing changed
+        # yet; the file can give it a group, or another limit, without code.
+        self.assertEqual(TAT['table'][rules.norm('Patient')]['limit'], 2)
+        mine = dict(TAT, table={**TAT['table'], rules.norm('Patient'): {'limit': 30, 'type': 'calendar', 'text': '30 Days', 'name': 'Patient', 'group': 'patient follow-up'}})
+        dg = rules.digest(rows_of([('12-01-2026 10:00:00', 'Changed From: In Process to Patient')]), [])
+        a = rules.assess({'claim_id': '7', 'status': 'Patient', 'logs_read_at': 'x', **dg}, date(2026, 12, 16), mine)
+        self.assertEqual((a['group'], a['overdue'], a['tat_limit']), ('patient follow-up', False, 30))
+        self.assertEqual(rules.summarize([a])['by_group'], {'patient follow-up': {'claims': 1, 'overdue': 0}})
+        self.assertEqual(rules.assess({'claim_id': '7', 'status': 'Patient', 'logs_read_at': 'x', **dg}, date(2026, 12, 16), TAT)['group'], '')
+
+
 class Claim65(unittest.TestCase):
     """The acceptance case: run on 12-16-2026."""
 
@@ -228,7 +305,7 @@ class Claims2And4And7(unittest.TestCase):
         self.assertEqual((a['tat_text'], a['overdue']), ('2 Business Days', True))
         self.assertEqual((a['submitted_at'], a['submitted_first_at'], a['submit_cycles']), ('2025-11-05 01:32:47', '2025-08-18 11:02:18', 4))
         self.assertEqual((a['ch_accepted_at'], a['ch_accepted_first_at']), ('2025-10-29 23:03:18', '2025-08-18 23:06:40'))
-        self.assertEqual((a['sent_at'], a['sent_channel'], a['sent_source'], item['sent_last_payer']),
+        self.assertEqual((a['sent_at'], a['sent_channel'], a['sent_source'], a['sent_payer']),
                          ('2025-11-05 01:32:50', 'paper', 'Claim Submission', 'Blue Shield of California'))
         sent = item['submission_log']
         self.assertEqual([e['channel'] for e in sent], ['electronic', 'electronic', 'electronic', 'paper'])

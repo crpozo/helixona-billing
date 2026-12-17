@@ -259,13 +259,21 @@ def open_logs(page, wait_s=10.0):
     """Click the claim's Billing Logs button and wait for its window. The
     frame that holds the window, or None."""
     clicked = None
-    for ctx in _contexts(page):
-        try:
-            if ctx.evaluate(_js(OPEN_JS)) == 'clicked':
-                clicked = ctx
-                break
-        except Exception:
-            continue
+    # The claim window is drawn in pieces: its Follow up panel, with the
+    # button, can come a moment after the rest ("Billing Logs did not open"
+    # at the first try, 2026-12-16).
+    until = time.time() + 6.0
+    while clicked is None:
+        for ctx in _contexts(page):
+            try:
+                if ctx.evaluate(_js(OPEN_JS)) == 'clicked':
+                    clicked = ctx
+                    break
+            except Exception:
+                continue
+        if clicked is not None or time.time() > until:
+            break
+        time.sleep(0.5)
     if not clicked:
         return None
     deadline = time.time() + wait_s

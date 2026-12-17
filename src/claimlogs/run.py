@@ -50,7 +50,8 @@ SNAPSHOT_FIELDS = ('claim_id',) + LIST_FIELDS + (
     'list_seen_at', 'logs_read_at', 'list_status_at_read', 'status_complete', 'submission_complete', 'submission_log_found',
     'last_change_at', 'last_change_from', 'last_change_to', 'last_change_user', 'submitted_first_at', 'submitted_last_at',
     'ch_accepted_first_at', 'ch_accepted_last_at', 'submit_cycles', 'sent_source', 'sent_first_at', 'sent_last_at',
-    'sent_last_channel', 'sent_last_payer', 'sent_count', 'unparsed', 'read_error', 'status_rows', 'submission_rows')
+    'sent_last_channel', 'sent_last_payer', 'sent_count', 'unparsed', 'unknown_statuses', 'read_error', 'status_rows', 'submission_rows')
+KEEP_UNPARSED = 200
 
 BALANCE_OPERATOR_JS = r"""([op]) => {
     // The Balance filter's operator. A search filter, not data. With the
@@ -152,6 +153,52 @@ def load_snapshots(table):
     names = {f'#p{i}': f for i, f in enumerate(('item_id',) + SNAPSHOT_FIELDS)}
     items = scan_all(table, ProjectionExpression=', '.join(names), ExpressionAttributeNames=names)
     return {str(it['item_id'])[6:]: it for it in items if str(it.get('item_id', '')).startswith('claim#')}
+
+
+def read_again_from_the_ledger(table, known):
+    """Claims stored with a description that could not be cut are read
+    again — from what the ledger holds of them, not from eCW — with the
+    parser as it now is. Returns how many were set right.
+
+    A claim's digest is worked out when its logs are read; when the parser
+    learns a status, the claims read before it did would keep their
+    UNPARSED_DESCRIPTION until eCW was opened for them again."""
+    fixed = 0
+    for cid, old in known.items():
+        if not old.get('unparsed'):
+            continue
+        item = _get(table, key_of(cid))
+        if not item.get('status_log'):
+            continue
+        dg = rules.digest([{'at': e.get('at'), 'user': e.get('user'), 'text': e.get('text')} for e in item.get('status_log') or []],
+                          [{'at': e.get('at'), 'user': e.get('user'), 'text': e.get('text')} for e in item.get('submission_log') or []])
+        if dg['unparsed'] == list(item.get('unparsed') or []) and dg['last_change_at'] == item.get('last_change_at'):
+            continue
+        _update(table, key_of(cid), dg)
+        old.update({k: v for k, v in dg.items() if k in SNAPSHOT_FIELDS})
+        fixed += 1
+    return fixed
+
+
+def what_cannot_be_cut(table, known, fresh=()):
+    """Every description that could not be cut and every status name the
+    code was never told of, each once with the number of claims it is on,
+    to the journal and to the ledger (_unparsed). They are eCW's own status
+    lines: names of statuses, nothing of a patient."""
+    texts, names = {}, {}
+    for old in list(known.values()) + list(fresh):
+        for t in old.get('unparsed') or []:
+            texts[str(t)] = texts.get(str(t), 0) + 1
+        for n in old.get('unknown_statuses') or []:
+            names[str(n)] = names.get(str(n), 0) + 1
+    order = lambda d: sorted(d.items(), key=lambda kv: (-kv[1], kv[0]))[:KEEP_UNPARSED]
+    for text, n in order(texts):
+        logger.info(f"  UNPARSED ({n} claim(s)): {text}")
+    for name, n in order(names):
+        logger.info(f"  UNKNOWN STATUS in a log ({n} claim(s)): {name}")
+    _put(table, '_unparsed', {'at': _now(), 'texts': [{'text': t, 'claims': n} for t, n in order(texts)],
+                              'statuses': [{'status': s, 'claims': n} for s, n in order(names)]})
+    return len(texts), len(names)
 
 
 # ── What to open ──
@@ -394,12 +441,15 @@ def run_claim_logs_sync(aws_client, body, login, get_page, open_claim, close_cla
             return {'ok': False, 'reason': 'the Claims screen did not open'}
         todo = [(c, 'named') for c in named]
         progress('list', f"not read: only the {len(named)} claim(s) named")
+        known = load_snapshots(table)
+        fixed = read_again_from_the_ledger(table, known)
     else:
         progress('list', 'reading every claim of the list…')
         listed, list_total, wide = read_list(page, since)
         list_complete = list_total is not None and len(listed) == list_total
         listed_by_id = {r['claim_id']: r for r in listed}
         known = load_snapshots(table)
+        fixed = read_again_from_the_ledger(table, known)
         when = _now()
         wrote = 0
         for r in listed:
@@ -423,7 +473,10 @@ def run_claim_logs_sync(aws_client, body, login, get_page, open_claim, close_cla
     left_after = max(len(todo) - cap, 0)
     todo = todo[:cap]
 
+    if fixed:
+        logger.info(f"  {fixed} claim(s) read before were set right from the ledger with the parser as it now is")
     done, errors, bounces, seconds = 0, 0, 0, []
+    read_now = {}
     stopped = ''
     for i, (cid, reason) in enumerate(todo, 1):
         t0 = time.time()
@@ -461,6 +514,7 @@ def run_claim_logs_sync(aws_client, body, login, get_page, open_claim, close_cla
         try:
             if item is not None:
                 _put(table, key_of(cid), item)
+                read_now[cid] = item
                 done += 1
                 logger.info(f"  ✓ claim {cid} ({reason}): {item['status_rows']} status row(s)"
                             f"{'' if item['status_complete'] else ' — NOT all of them'}, {item['submission_rows']} submission row(s)"
@@ -492,6 +546,12 @@ def run_claim_logs_sync(aws_client, body, login, get_page, open_claim, close_cla
         full['done_at'] = _now()
         _put(table, '_full', full)
     avg = round(sum(seconds) / len(seconds), 1) if seconds else 0
+    try:
+        n_texts, n_names = what_cannot_be_cut(table, {**known, **read_now})
+        if n_texts or n_names:
+            progress('parser', f"{n_texts} description(s) could not be cut · {n_names} status name(s) not known — each is in the log, once")
+    except Exception as e:
+        logger.warning(f"  ⚠️ the list of descriptions not cut was not written: {str(e)[:120]}")
     result = {'run_at': started, 'finished_at': _now(), 'mode': run['mode'], 'list_total': list_total if list_total is not None else -1,
               'list_read': len(listed_by_id), 'list_complete': bool(list_complete), 'all_balances': bool(wide),
               'opened': done, 'errors': errors, 'left': left, 'seconds_per_claim': str(avg), 'stopped': stopped,

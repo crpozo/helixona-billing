@@ -3186,7 +3186,10 @@ window.scrollToEl = function(sel){
                 const full = last.full_pass ? ` · full pass: ${esc(last.full_pass)}` : '';
                 const left = last.left > 0 ? ` · <strong>${nf(last.left)}</strong> claim(s) wait for the next run` : '';
                 const whole = last.run_at && last.list_complete === false ? ' · <span style="color:var(--bad)">the list was not read whole</span>' : '';
-                runEl.innerHTML = (order.length ? `<strong>Last run</strong> ${esc(run.started_at || '')} · ` + order.map(k => `<strong>${esc(k)}:</strong> ${esc(steps[k])}`).join(' · ') : '') + left + full + whole;
+                const un = data.unparsed || {}, ut = un.texts || [], us = un.statuses || [];
+                const cut = (ut.length || us.length) ? `<details style="margin-top:6px"><summary style="cursor:pointer">${nf(ut.length)} description(s) the parser could not cut · ${nf(us.length)} status name(s) it does not know</summary>`
+                    + ut.map(x => `<div>${nf(x.claims)} claim(s) · ${esc(x.text)}</div>`).join('') + us.map(x => `<div>${nf(x.claims)} claim(s) · status: ${esc(x.status)}</div>`).join('') + '</details>' : '';
+                runEl.innerHTML = (order.length ? `<strong>Last run</strong> ${esc(run.started_at || '')} · ` + order.map(k => `<strong>${esc(k)}:</strong> ${esc(steps[k])}`).join(' · ') : '') + left + full + whole + cut;
             }
             const has = (r, c) => (r.exceptions || []).includes(c);
             const tileOf = {all: r => true, overdue: r => r.overdue, within: r => r.tat_limit != null && r.days_in_status != null && !r.overdue && !r.closed,
@@ -3204,6 +3207,7 @@ window.scrollToEl = function(sel){
                     tile('no TAT', sm.no_tat, 'no_tat', 'var(--text-muted)', 'status not in the TAT table'),
                     tile('to look at', Object.values(sm.exceptions || {}).reduce((a, b) => a + b, 0) ? rows.filter(tileOf.exceptions).length : 0, 'exceptions', 'var(--warning)', Object.entries(sm.exceptions || {}).map(e => e[0].toLowerCase().replace(/_/g, ' ') + ' ' + e[1]).join(' · ')),
                     tile('not read yet', (sm.claims || 0) - (sm.read || 0), 'unread', 'var(--text-muted)', 'their logs were not opened'),
+                    ...Object.entries(sm.by_group || {}).map(([name, v]) => tile(name, v.claims, 'group:' + name, 'var(--info, var(--accent))', nf(v.overdue) + ' past their TAT')),
                     ...worst.map(([name, v]) => tile(name, v.overdue, 'status:' + name, 'var(--bad)', 'past TAT of ' + nf(v.claims))),
                 ].join('') : '';
                 tiles.querySelectorAll('.chk-tile').forEach(el => el.addEventListener('click', () => setSubTile(el.dataset.sub)));
@@ -3215,7 +3219,7 @@ window.scrollToEl = function(sel){
                 : `<th>${label}</th>`).join('');
             const box = document.getElementById('submission-search');
             const q = (box ? box.value : '').trim().toLowerCase();
-            let shown = rows.filter(f.startsWith('status:') ? (r => r.status === f.slice(7)) : (tileOf[f] || tileOf.all));
+            let shown = rows.filter(f.startsWith('status:') ? (r => r.status === f.slice(7)) : f.startsWith('group:') ? (r => r.group === f.slice(6)) : (tileOf[f] || tileOf.all));
             if (q) shown = shown.filter(r => [r.claim_id, r.patient, r.payer, r.status, r.dos].join(' ').toLowerCase().includes(q));
             if (sort) {
                 const numeric = ['claim_id', 'balance', 'days_in_status', 'tat_limit', 'days_over'].includes(sort.key);
@@ -3248,7 +3252,7 @@ window.scrollToEl = function(sel){
                   <td class="num">${r.closed ? '' : r.overdue ? `<span style="color:var(--bad);font-weight:700" title="${r.tat_type === 'business' ? nf(r.days_counted) + ' business days in this status' : ''}">${nf(r.days_over)}${r.tat_type === 'business' ? '<span style="font-size:10px;font-weight:500"> bd</span>' : ''}</span>` : (r.tat_limit != null && r.days_in_status != null ? '<span style="color:var(--text-muted)">—</span>' : '')}</td>
                   <td>${esc(r.submitted_at || '—')}</td>
                   <td>${esc(r.ch_accepted_at || '—')}</td>
-                  <td>${esc(r.sent_at || '—')}<div style="font-size:11px;color:var(--text-muted)">${esc([r.sent_channel, r.sent_source === 'Claim Status' ? 'from the status log' : ''].filter(Boolean).join(' · '))}</div></td>
+                  <td>${esc(r.sent_at || '—')}<div style="font-size:11px;color:var(--text-muted)">${esc([r.sent_channel, r.sent_payer ? 'to ' + r.sent_payer : '', r.sent_source === 'Claim Status' ? 'from the status log' : ''].filter(Boolean).join(' · '))}</div></td>
                   <td>${note(r)}</td>
                 </tr>`).join('');
         }
@@ -4406,7 +4410,11 @@ window.scrollToEl = function(sel){
                 // Only a run that ended while this page was open raises the
                 // notice; an older one shows on its tab and in the Run panel.
                 const was = runPrev && runPrev[bot];
-                if (was && was.state === 'running' && s.state !== 'running') showRunToast(bot, s);
+                if (was && was.state === 'running' && s.state !== 'running') {
+                    showRunToast(bot, s);
+                    // What the run read is on the page without a reload.
+                    if (bot === 'claimlogs' && typeof loadSubmission === 'function') loadSubmission(true);
+                }
             }
             runPrev = runNow;
             renderRunStatus();
@@ -4998,7 +5006,7 @@ def _priority_rows():
 _submission_cache = {'at': 0.0, 'data': None}
 SUBMISSION_COLS = ['claim_id', 'dos', 'patient', 'payer', 'balance', 'status', 'closed', 'last_change_at', 'last_change_from', 'days_in_status',
                    'tat_text', 'tat_type', 'days_counted', 'overdue', 'days_over', 'submitted_at', 'submitted_first_at', 'ch_accepted_at',
-                   'ch_accepted_first_at', 'sent_at', 'sent_first_at', 'sent_channel', 'sent_source', 'submit_cycles', 'exceptions', 'logs_read_at']
+                   'ch_accepted_first_at', 'sent_at', 'sent_first_at', 'sent_channel', 'sent_payer', 'sent_source', 'submit_cycles', 'group', 'exceptions', 'logs_read_at']
 
 
 def _submission_data(fresh=False):
@@ -5023,6 +5031,7 @@ def _submission_data(fresh=False):
     rows = [_rules.assess(c, today, tat, known) for c in load_snapshots(table).values()]
     rows.sort(key=_rules.rank)
     data = json.loads(json.dumps({'rows': rows, 'summary': _rules.summarize(rows), 'last_run': item('_run'), 'reader': item('_summary'),
+                                  'unparsed': item('_unparsed'),
                                   'as_of': today.isoformat(), 'timezone': tat['timezone'], 'tat_version': tat['version']}, default=str))
     _submission_cache.update(at=_t.time(), data=data)
     return data
