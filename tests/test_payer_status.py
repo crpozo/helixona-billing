@@ -1,0 +1,180 @@
+"""B06 — Payer Status Inquiry Assistant, phase 0 (docs/b06): the rules that
+need no browser, and that the probe only reads.
+
+The acceptance case is claim 136 as the call of 2026-12-09 showed it: five
+claims of the payer for one visit, and the fourteen lines of the one taken.
+No patient's name, member ID or address is in this file; the payer's claim
+numbers are stand-ins that end as the real ones do.
+"""
+import os
+import random
+import re
+import unittest
+from datetime import date
+
+from src.payerstatus import portal, probe, rules
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DOS = date(2025, 8, 14)
+
+
+def row(number, modified, marks, billed, paid, resp, dos=DOS):
+    return {'number': number, 'status': 'FINALIZED', 'modified': modified, 'marks': set(marks), 'dos': dos,
+            'billed': rules.cents(billed), 'paid': rules.cents(paid), 'resp': rules.cents(resp)}
+
+
+# Section 3.4: the five claims the portal lists for eCW claim 136.
+FIVE = [
+    row('X00000552400', date(2026, 11, 26), ['denied'], '2,882.50', '0.00', '0.00'),
+    row('X00000577002', date(2026, 11, 26), ['adjusted'], '2,882.50', '60.29', '2,464.78'),
+    row('X00000577001', date(2026, 11, 25), ['adjusted'], '1,250.00', '0.00', '950.00'),
+    row('X00000773100', date(2026, 4, 18), ['denied'], '1,250.00', '0.00', '0.00'),
+    row('X00000577000', date(2026, 4, 16), ['denied', 'adjusted'], '1,420.00', '0.00', '0.00'),
+]
+# Section 3.5: line · code · units · billed · allowed · deductible · copay · co-ins · paid.
+LINES_136 = [(1, '96365', 1, 325.00, 67.81, 67.81, 0, 0, 0), (2, 'J3490', 1, 900.00, 266.23, 266.23, 0, 0, 0), (3, 'J3490', 1, 40.00, 16.00, 16.00, 0, 0, 0),
+             (4, 'J0612', 1, 27.50, 0.04, 0.04, 0, 0, 0), (5, '96375', 5, 575.00, 107.70, 107.70, 0, 0, 0), (6, 'J0640', 1, 100.00, 5.77, 5.77, 0, 0, 0),
+             (7, 'J3475', 1, 20.00, 0.73, 0.73, 0, 0, 0), (8, 'J1955', 1, 70.00, 24.75, 24.75, 0, 0, 0), (9, 'J3490', 1, 125.00, 50.00, 45.93, 0, 2.04, 2.03),
+             (10, 'J3415', 2, 40.00, 27.78, 0, 0, 13.89, 13.89), (11, '96368', 1, 185.00, 17.79, 0, 0, 8.90, 8.89), (12, '96367', 1, 225.00, 30.96, 0, 0, 15.48, 15.48),
+             (13, 'J3490', 1, 100.00, 40.00, 0, 0, 20.00, 20.00), (14, '96374', 1, 150.00, 0.00, 0, 0, 0, 0)]
+
+
+def lines():
+    c = lambda v: rules.cents(f'{v:.2f}')
+    return [{'line': n, 'code': code, 'units': str(u), 'billed': c(b), 'allowed': c(a), 'deductible': c(d), 'copay': c(cp), 'coinsurance': c(ci), 'paid': c(p)}
+            for n, code, u, b, a, d, cp, ci, p in LINES_136]
+
+
+DETAIL = {'billed': rules.cents('2,882.50'), 'allowed': rules.cents('655.56'), 'resp': rules.cents('2,464.78'), 'paid': rules.cents('60.29')}
+
+
+class WhichOfThePayersClaims(unittest.TestCase):
+    def test_claim_136_the_adjusted_one_of_the_latest_date(self):
+        got = rules.choose(FIVE, DOS)
+        self.assertEqual((got['code'], got['choice']['number']), ('', 'X00000577002'))
+        self.assertIn('the adjusted one, not the denied', got['rule'])
+        self.assertIn('11/26/2026', got['rule'])
+        self.assertEqual(rules.short(got['choice']['number']), '…577002')
+
+    def test_the_place_in_the_list_decides_nothing(self):
+        # In one frame of the recording the adjusted row of 11/26 came first,
+        # in another the denied one.
+        for seed in range(12):
+            rows = list(FIVE)
+            random.Random(seed).shuffle(rows)
+            self.assertEqual(rules.choose(rows, DOS)['choice']['number'], 'X00000577002')
+
+    def test_only_a_denied_claim_on_the_latest_date(self):
+        got = rules.choose([FIVE[3], FIVE[4]], DOS)
+        self.assertEqual((got['choice']['number'], got['code']), ('X00000773100', ''))
+        self.assertIn('denied', got['rule'])
+
+    def test_different_dates_the_most_recent(self):
+        self.assertEqual(rules.choose([FIVE[2], FIVE[3], FIVE[4]], DOS)['choice']['number'], 'X00000577001')
+
+    def test_what_does_not_fit_is_for_a_person(self):
+        two = [FIVE[1], dict(FIVE[1], number='X00000999002')]
+        self.assertEqual(rules.choose(two, DOS)['code'], rules.AMBIGUOUS_PAYER_CLAIM)
+        both_denied = [FIVE[0], dict(FIVE[0], number='X00000999400')]
+        self.assertEqual(rules.choose(both_denied, DOS)['code'], rules.AMBIGUOUS_PAYER_CLAIM)
+        self.assertIsNone(rules.choose(two, DOS)['choice'])
+
+    def test_claims_of_another_visit_are_not_this_claims(self):
+        other = [dict(r, dos=date(2025, 9, 1)) for r in FIVE]
+        self.assertEqual(rules.choose(other, DOS)['code'], rules.NOT_FOUND_IN_PORTAL)
+        self.assertEqual(rules.choose([], DOS)['code'], rules.NOT_FOUND_IN_PORTAL)
+        mixed = other[:2] + [FIVE[3]]
+        self.assertEqual(rules.choose(mixed, DOS)['choice']['number'], 'X00000773100')
+
+    def test_the_marks_as_the_portal_writes_them(self):
+        self.assertEqual(rules.marks_of('X577000 (denied)(adjusted)'), {'denied', 'adjusted'})
+        self.assertEqual(rules.marks_of('X577002 (Adjusted)', 'FINALIZED 11/26/2026'), {'adjusted'})
+        self.assertEqual(rules.marks_of('X1'), set())
+
+
+class TheDetailIsReadWholeOrNotAtAll(unittest.TestCase):
+    def test_the_fourteen_lines_add_up(self):
+        tot = rules.totals(lines())
+        self.assertEqual({k: rules.dollars(v) for k, v in tot.items()},
+                         {'billed': '$2,882.50', 'allowed': '$655.56', 'deductible': '$534.96', 'copay': '$0.00', 'coinsurance': '$60.31', 'paid': '$60.29'})
+        self.assertEqual(rules.read_whole(DETAIL, lines()), '')
+        # Billed − paid − the contractual adjustment = the patient's share.
+        self.assertEqual(DETAIL['billed'] - DETAIL['paid'] - rules.cents('357.43'), DETAIL['resp'])
+
+    def test_a_line_missing_is_not_a_reading(self):
+        why = rules.read_whole(DETAIL, lines()[:-2])
+        self.assertIn('adds up to', why)
+        self.assertEqual(rules.read_whole(DETAIL, []), 'no line of the claim was read')
+        broken = lines()
+        broken[3]['allowed'] = None
+        self.assertIn('line 4', rules.read_whole(DETAIL, broken))
+        self.assertIn('Amount paid was not read', rules.read_whole({**DETAIL, 'paid': None}, lines()))
+
+    def test_allowed_zero_is_denied_and_four_cents_is_not(self):
+        denied = rules.denied_lines(lines())
+        self.assertEqual([(l['line'], l['code']) for l in denied], [(14, '96374')])
+        self.assertEqual(lines()[3]['allowed'], 4, 'line 4, J0612: allowed $0.04')
+
+    def test_money_is_counted_in_cents(self):
+        self.assertEqual((rules.cents('$2,882.50'), rules.cents('0.04'), rules.cents('$ 0.00'), rules.cents(''), rules.cents('—')), (288250, 4, 0, None, None))
+        self.assertEqual(rules.cents('($12.30)'), -1230)
+        self.assertEqual((rules.dollars(6029), rules.dollars(0), rules.dollars(None)), ('$60.29', '$0.00', ''))
+
+
+class OnlyRead(unittest.TestCase):
+    def test_what_is_never_pressed_in_the_portal(self):
+        src = open(os.path.join(ROOT, 'src', 'payerstatus', 'portal.py'), encoding='utf-8').read()
+        code = src.split('NEVER_PRESS = ', 1)[1].split('\n', 1)[1]
+        for label in ('Export', 'Print', 'View EOB', 'Attach supporting documents', 'Resolve claim issue or dispute'):
+            self.assertTrue(any(label in n for n in portal.NEVER_PRESS))
+            self.assertNotIn(f'has-text("{label}', code)
+            self.assertNotIn(f"'{label}'", code)
+        clicks = re.findall(r"\.click\((?:'|\")?([^)]*)", code)
+        self.assertEqual(len(clicks), 3, 'Search (two ways to find it) and the claim\'s own link')
+        self.assertIn('button:has-text("Search")', code)
+        self.assertNotIn('download', code.lower())
+
+    def test_nothing_of_the_member_is_taken(self):
+        src = open(os.path.join(ROOT, 'src', 'payerstatus', 'portal.py'), encoding='utf-8').read()
+        self.assertNotIn('member name', src.split('def read_results', 1)[1].split('\ndef ', 1)[0].lower().replace("the member's name and id are not taken", ''))
+        for label in portal.DETAIL_LABELS:
+            self.assertNotRegex(label.lower(), r'member|name|address|birth|payee|subscriber')
+        self.assertIn("for m in re.finditer(r'LINE\\s*(\\d+)", src, 'of the notes, only what is said of a line')
+        self.assertNotIn('Claim message', src.split('"""', 2)[2], 'the claim message names the patient: not read')
+
+    def test_what_the_probe_writes_down(self):
+        r = FIVE[1]
+        self.assertEqual(probe.row_line(r), ['FINALIZED', '11/26/2026', '…577002', 'adjusted', '$2,882.50', '$60.29', '$2,464.78'])
+        src = open(os.path.join(ROOT, 'src', 'payerstatus', 'probe.py'), encoding='utf-8').read()
+        for line in re.findall(r'_say\((.*)', src):
+            for word in ("claim.get('patient')", 'last,', 'first_name'):
+                self.assertNotIn(word, line)
+        self.assertEqual(probe.name_parts('Roe, Mary J'), ('Roe', 'Mary'))
+        self.assertEqual(probe.to_mdy('2025-08-14'), '08/14/2025')
+        self.assertEqual(probe.to_mdy('8/14/2025'), '08/14/2025')
+
+    def test_in_ecw_it_looks_and_cancels(self):
+        self.assertNotIn('.click()', probe.ECW_LOOK_JS)
+        self.assertNotIn('.value =', probe.ECW_LOOK_JS)
+        self.assertNotIn('dispatchEvent', probe.ECW_LOOK_JS)
+        src = open(os.path.join(ROOT, 'src', 'payerstatus', 'probe.py'), encoding='utf-8').read()
+        body = src.split('def look_at_ecw(', 1)[1].split('\ndef ', 1)[0]
+        self.assertIn('close_claim(page)', body.split('finally:', 1)[1])
+        for label in ('OK', 'Add Notes', 'Ready to Submit (F6)'):
+            self.assertIn(label, probe.NEVER_PRESS)
+
+    def test_one_bot_at_a_time_in_the_portal(self):
+        src = open(os.path.join(ROOT, 'src', 'payerstatus', 'probe.py'), encoding='utf-8').read()
+        run = src.split('def run_payer_status_probe(', 1)[1]
+        self.assertIn("seat = _take_portal('the B06 probe'", run)
+        self.assertIn('_leave_portal(seat)', run.split('finally:', 1)[1])
+
+    def test_wiring(self):
+        main = open(os.path.join(ROOT, 'src', 'main.py'), encoding='utf-8').read()
+        self.assertIn("elif task_type == 'payer_status_probe':", main)
+        d = open(os.path.join(ROOT, 'dashboard.py'), encoding='utf-8').read()
+        self.assertIn('<option value="payer_status_probe" data-bot="claimlogs">', d)
+
+
+if __name__ == '__main__':
+    unittest.main()

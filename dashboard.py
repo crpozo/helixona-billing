@@ -1504,6 +1504,7 @@ body[data-home] .shell > :not(.tb):not(.tabbar):not(#allbots-home){display:none 
                 <option value="claim_logs_sync" data-bot="surveillance">🛰️ Read claims: header, follow-up notes and Billing Logs (reads only)</option>
               </optgroup>
               <optgroup label="📮 Submission · B02" data-bot="claimlogs">
+                <option value="payer_status_probe" data-bot="claimlogs">🔎 B06 probe: Blue Shield claim status for a few claims (reads only)</option>
                 <option value="surveillance_probe" data-bot="claimlogs">🔎 B04 probe: claim header and Follow Up Logs on a few claims (reads only)</option>
                 <option value="claim_logs_sync" data-bot="claimlogs">📮 Read claims and their Billing Logs (reads only)</option>
               </optgroup>
@@ -1803,6 +1804,12 @@ window.scrollToEl = function(sel){
                 ecw: true,
                 send: false,
                 test_to: ""
+            }, null, 2),
+            payer_status_probe: JSON.stringify({
+                claims: ["136"],
+                extra: 3,
+                ecw: true,
+                note: "B06 phase 0. Reads only: signs in to Blue Shield's portal, searches each claim by Patient number (the eCW claim number) and date of service, then by name; reads the list, takes the claim by the rule, reads its detail and lines. Then looks at claim 136's Follow up panel in eCW without typing anything. If the log says it waits for a Blue Shield code, use the code box. Answers: log lines that start with B06-PROBE."
             }, null, 2),
             surveillance_probe: JSON.stringify({
                 since: "07/01/2025",
@@ -4764,7 +4771,7 @@ window.scrollToEl = function(sel){
         // away, so each tab carries a dot (amber = running, green = finished,
         // red = finished with errors), the Run panel says it in one line, and
         // a small notice appears when a run ends and closes by itself.
-        const TASK_NAMES = { surveillance_probe: 'B04 probe', claim_logs_sync: 'Claim logs', submission_probe: 'B02 probe', encounter_claims: 'Encounters to claims', b10_daily: 'Daily run', eob_post: 'Payment entry', check_reconcile: 'Check reconciliation',
+        const TASK_NAMES = { payer_status_probe: 'B06 probe', surveillance_probe: 'B04 probe', claim_logs_sync: 'Claim logs', submission_probe: 'B02 probe', encounter_claims: 'Encounters to claims', b10_daily: 'Daily run', eob_post: 'Payment entry', check_reconcile: 'Check reconciliation',
             check_test_one: 'Test of one check', claim_denials: 'Denials review', claim_priority: 'Prioritization',
             patient_check_reminders: 'Reminders', bs_missing_docs: 'Get documentation', blueshield_submissions: 'Upload to Blue Shield',
             ecw_status_update: 'eCW status update' };
@@ -5120,7 +5127,7 @@ def api_run_status():
         # A tab whose tasks run on another bot shows that bot's run — when
         # the run is one of its own tasks.
         host = routing.get('runs_as', bot)
-        if host != bot and (bots.get(host) or {}).get('task') in ('claim_logs_sync', 'surveillance_probe', 'submission_probe'):
+        if host != bot and (bots.get(host) or {}).get('task') in ('claim_logs_sync', 'surveillance_probe', 'submission_probe', 'payer_status_probe'):
             bots[bot] = bots[host]
     return jsonify({'bots': bots})
 
