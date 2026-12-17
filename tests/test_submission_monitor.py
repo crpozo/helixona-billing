@@ -826,6 +826,71 @@ class TheRun(unittest.TestCase):
         self.assertEqual(reader.targets(listed, known, full_since='2026-12-15'), [('2', 'changed'), ('3', 'new'), ('4', 'new'), ('1', 'full')])
 
 
+class TheListIsReadToItsEnd(unittest.TestCase):
+    """2026-12-17: "1850 claim(s) read of 9928 · NOT the whole list" — the
+    list stopped at page 37 of 199 and was given up at once."""
+
+    def _read(self, pages, fail_at=(), total=None, dead_from=None):
+        """A list of `pages` pages of 2 claims. `fail_at`: page numbers whose
+        Next does nothing the first time it is asked. `dead_from`: a page
+        that never comes."""
+        state = {'page': 1, 'asked': {}}
+        total = pages * 2 if total is None else total
+
+        def rows():
+            n = state['page']
+            return [{'claim_id': str(n * 10 + i), 'status': 'Pending'} for i in (1, 2)], []
+
+        def next_page(page):
+            want = state['page'] + 1
+            state['asked'][want] = state['asked'].get(want, 0) + 1
+            if want > pages or (dead_from and want >= dead_from) or (want in fail_at and state['asked'][want] == 1):
+                return False
+            state['page'] = want
+            return True
+
+        def evaluate(script, arg=None):
+            if reader.TOTAL_JS in script:
+                return str(total)
+            if reader.GOTO_PAGE_JS in script:
+                return 'no page box'
+            return {'page': state['page'], 'pages': pages, 'next': state['page'] < pages, 'pager': f"Page {state['page']} of {pages}"}
+
+        page = mock.Mock()
+        page.evaluate.side_effect = evaluate
+        with mock.patch.object(reader, 'open_list', return_value=True), mock.patch.object(reader.grid, 'lookup', return_value=True), \
+                mock.patch.object(reader.grid, 'read_rows', side_effect=lambda p: rows()), mock.patch.object(reader.grid, 'next_page', side_effect=next_page), \
+                mock.patch.object(reader, 'on_login_page', return_value=False), mock.patch.object(reader, 'dismiss_notice', return_value=False), \
+                mock.patch.object(reader.logs, 'windows_open', return_value={'logs': False, 'claim': False}), mock.patch.object(reader.time, 'sleep'):
+            out, tot, wide = reader.read_list(page, '07/01/2025')
+        return out, tot, state
+
+    def test_every_page(self):
+        out, total, _ = self._read(6)
+        self.assertEqual((len(out), total), (12, 12))
+
+    def test_a_page_that_does_not_come_is_asked_for_again(self):
+        out, total, state = self._read(8, fail_at={4, 7})
+        self.assertEqual((len(out), total), (16, 16), 'the whole list, the two stumbles over')
+        self.assertEqual((state['asked'][4], state['asked'][7]), (2, 2))
+
+    def test_a_page_that_never_comes_ends_it_after_its_tries_and_what_was_read_is_kept(self):
+        out, total, state = self._read(8, dead_from=5)
+        self.assertEqual((len(out), total), (8, 16))
+        self.assertEqual(state['asked'][5], reader.LIST_PAGE_TRIES)
+
+    def test_the_notice_is_put_aside_only_when_no_claim_is_open(self):
+        page = mock.Mock()
+        page.evaluate.return_value = True
+        with mock.patch.object(reader.logs, 'windows_open', return_value={'logs': False, 'claim': True}):
+            self.assertFalse(reader.dismiss_notice(page))
+            page.evaluate.assert_not_called()
+        with mock.patch.object(reader.logs, 'windows_open', return_value={'logs': False, 'claim': False}):
+            self.assertTrue(reader.dismiss_notice(page))
+        self.assertIn('data\\s+loading\\s+error', reader.NOTICE_JS)
+        self.assertIn("/\\(F6\\)|claim\\s*no/i.test(box.innerText || '')", reader.NOTICE_JS, 'never a box that holds a claim')
+
+
 class NoNameInTheJournal(unittest.TestCase):
     def test_the_reader_logs_numbers_and_statuses(self):
         src = open(os.path.join(ROOT, 'src', 'claimlogs', 'run.py'), encoding='utf-8').read()

@@ -44,6 +44,7 @@ MAX_CLAIMS = 300          # claims opened in one run, unless the task says other
 MAX_LIST_PAGES = 400
 KEEP_HISTORY = 60
 LOGIN_BOUNCES = 3
+LIST_PAGE_TRIES = 4       # tries at one page of the list before the list is left unread from there
 RETRIES = 2
 LIST_FIELDS = ('patient', 'payer', 'dos', 'status', 'charges', 'paid', 'adjustment', 'balance')
 # What the Submission tab reads of a claim: everything but the two logs.
@@ -84,6 +85,35 @@ BALANCE_OPERATOR_JS = r"""([op]) => {
 TOTAL_JS = r"""() => {
     const body = (document.body && document.body.innerText) || '';
     return (body.match(/total\s*counts?\s*:?\s*([\d,]+)/i) || [])[1] || '';
+}"""
+
+GOTO_PAGE_JS = r"""([n]) => {
+    // The pager's own box, "Page [n] of M": the number typed into it, as a
+    // person would to jump to a page. Only the Claims list's pager.
+    const inp = Array.from(document.querySelectorAll('input')).find(i => vis(i) && /^\d{1,4}$/.test((i.value || '').trim())
+        && /of\s*\d+/i.test(((i.parentElement && i.parentElement.innerText) || '')));
+    if (!inp) return 'no page box';
+    inp.focus(); inp.value = String(n);
+    for (const ev of ['input', 'change']) inp.dispatchEvent(new Event(ev, {bubbles: true}));
+    for (const ev of ['keydown', 'keypress', 'keyup']) inp.dispatchEvent(new KeyboardEvent(ev, {key: 'Enter', keyCode: 13, which: 13, bubbles: true}));
+    inp.dispatchEvent(new Event('blur', {bubbles: true}));
+    return 'typed ' + n;
+}"""
+
+NOTICE_JS = r"""() => {
+    // eCW's own "data loading error" notice, which stands over the list
+    // until it is acknowledged. Only that notice: its text must be there,
+    // and the button must sit in a small box that holds no claim.
+    const body = (document.body && document.body.innerText) || '';
+    if (!/data\s+loading\s+error|error\s+(while|in)\s+loading/i.test(body)) return false;
+    for (const b of Array.from(document.querySelectorAll('button, input[type="button"]')).filter(vis)) {
+        if (!/^ok$/i.test(txt(b) || b.value || '')) continue;
+        const box = b.closest('.modal, .modal-dialog, [role="dialog"], .bootbox, .ui-dialog');
+        if (!box || (box.innerText || '').length > 400 || /\(F6\)|claim\s*no/i.test(box.innerText || '')) continue;
+        b.click();
+        return true;
+    }
+    return false;
 }"""
 
 LOGIN_JS = r"""() => {
@@ -276,6 +306,18 @@ def notes_of(read, when):
 
 # ── eCW ──
 
+def dismiss_notice(page):
+    """Acknowledge eCW's "data loading error" notice when it is the thing on
+    the screen (NOTICE_JS says how narrowly). Never the claim window's own
+    button of the same name: with a claim open this is not called."""
+    try:
+        if any(logs.windows_open(page).values()):
+            return False
+        return bool(page.evaluate(_js(NOTICE_JS)))
+    except Exception:
+        return False
+
+
 def is_login(url, field_shown, app_shown):
     """eCW is at its login page only when the address of the page itself is
     under /login/ (newLogin.jsp, the password step) AND the user or the
@@ -332,23 +374,49 @@ def read_list(page, since):
                 out.append({**r, 'claim_id': cid})
 
     take(rows)
-    for n in range(2, MAX_LIST_PAGES + 1):
-        if total is not None and len(out) >= total:
-            break
-        if not grid.next_page(page):
-            break
-        more, _h = grid.read_rows(page)
-        for _ in range(6):                 # a page read while it loads is empty: look again
-            if more:
-                break
-            time.sleep(1.0)
+    n, fails = 1, 0
+    while n < MAX_LIST_PAGES and not (total is not None and len(out) >= total):
+        info = page.evaluate(_js(grid.PAGE_JS)) or {}
+        if info.get('pages') and info.get('page') and info['page'] >= info['pages']:
+            break                                   # eCW's own last page
+        before = len(out)
+        more = []
+        if grid.next_page(page):
             more, _h = grid.read_rows(page)
-        if not more:
-            logger.warning(f"  ⚠️ list page {n}: no rows — stopping here")
-            break
+            for _ in range(8):             # a page read while it loads is empty: look again
+                if more:
+                    break
+                time.sleep(1.0)
+                more, _h = grid.read_rows(page)
         take(more)
-        if n % 20 == 0:
-            logger.info(f"  📄 list page {n} · {len(out)} claim(s) so far{f' of {total}' if total else ''}")
+        if len(out) > before:
+            n += 1
+            fails = 0
+            if n % 20 == 0:
+                logger.info(f"  📄 list page {n} · {len(out)} claim(s) so far{f' of {total}' if total else ''}")
+            continue
+        # The page did not come (2026-12-17: the list stopped at page 37 of
+        # 199). Not given up at once: what stands in the way is put aside,
+        # the grid is given time, and the page is asked for by its number.
+        fails += 1
+        state = page.evaluate(_js(grid.PAGE_JS)) or {}
+        logger.warning(f"  ⚠️ list page {n + 1} did not come (try {fails}/{LIST_PAGE_TRIES}): {len(out)} of {total if total is not None else '?'} claim(s) · "
+                       f"pager \"{state.get('pager') or ''}\" · page {state.get('page')} of {state.get('pages')} · next {'on' if state.get('next') else 'off'}"
+                       + (' · eCW IS AT ITS LOGIN PAGE' if on_login_page(page) else '') + (' · a claim or logs window is open' if any(logs.windows_open(page).values()) else ''))
+        if fails >= LIST_PAGE_TRIES or on_login_page(page):
+            break
+        if dismiss_notice(page):
+            logger.info("     a notice of eCW's was on the screen and was put aside")
+        time.sleep(3.0 * fails)
+        if fails >= 2:
+            went = page.evaluate(_js(GOTO_PAGE_JS), [n + 1])
+            logger.info(f"     asked for page {n + 1} by its number: {went}")
+            time.sleep(3.0)
+            again, _h = grid.read_rows(page)
+            take(again)
+            if len(out) > before:
+                n += 1
+                fails = 0
     return out, total, wide
 
 
@@ -458,8 +526,10 @@ def check_note(page, claim_id, open_claim, close_claim):
     try:
         header = follow.read_header(page)
         box = follow.read_box(page)
-        if not header or not box.get('found'):
-            raise NotRead('the Follow up panel was not read')
+        if not header:
+            raise NotRead("the claim's header was not read")
+        # No box under the panel is a claim with no note (claim 4): eCW
+        # draws the box only once there is one.
         return header, box
     finally:
         try:

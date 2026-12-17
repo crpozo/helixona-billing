@@ -216,12 +216,18 @@ class ASecondLookBeforeAnAlert(unittest.TestCase):
         self.assertNotIn('read_claim_logs', body)
         self.assertIn('close_claim(page)', body.split('finally:', 1)[1])
 
-    def test_a_box_that_is_not_there_is_not_an_empty_box(self):
+    def test_no_box_is_a_claim_with_no_note(self):
+        # Claim 4: eCW draws the box only once the claim has a note.
         page = mock.Mock()
-        with mock.patch.object(follow, 'read_header', return_value={'status': 'x'}), \
+        with mock.patch.object(follow, 'read_header', return_value={'status': 'ERA PAYER DENIED'}), \
                 mock.patch.object(follow, 'read_box', return_value={'found': False, 'at': '', 'by': ''}):
+            header, box = reader.check_note(page, '4', lambda p, c: True, lambda p: True)
+        up = reader.note_update({'last_note_at': ''}, header, box, 'now')
+        self.assertEqual((up['note_box_at'], up['note_checked_at']), ('', 'now'))
+        self.assertNotIn('last_note_at', up)
+        with mock.patch.object(follow, 'read_header', return_value=None), mock.patch.object(follow, 'read_box', return_value={'found': False}):
             with self.assertRaises(reader.NotRead):
-                reader.check_note(page, '1', lambda p, c: True, lambda p: True)
+                reader.check_note(page, '4', lambda p, c: True, lambda p: True)
 
 
 class TheNotesAreReadWholeOrNotAtAll(unittest.TestCase):
@@ -246,7 +252,47 @@ class TheNotesAreReadWholeOrNotAtAll(unittest.TestCase):
         # window that was not read; no box to check against is not a pass.
         src = open(os.path.join(ROOT, 'src', 'ecw', 'follow_up_logs.py'), encoding='utf-8').read()
         self.assertIn("elif box and box.get('found') and box.get('at') and not rows:", src)
-        self.assertIn("elif box is not None and not box.get('found'):", src)
+        self.assertIn("elif box is not None and not box.get('found') and rows:", src)
+
+    def test_claim_4_no_box_and_no_row_is_never_followed_up(self):
+        # 2026-12-17: the one true "never followed up" we have was refused
+        # as not read, because its panel has no box at all.
+        fake = mock.Mock()
+
+        def first(page, script, want):
+            if follow.OPEN_JS in script:
+                return 'clicked', fake
+            if follow.ROWS_JS in script:
+                return {'open': True, 'rows': [], 'heads': ['datetime', 'entered by', 'action', 'notes'], 'has_columns': True}, fake
+            return None, None
+        fake.evaluate.return_value = 'no window'
+        with mock.patch.object(follow, '_first', side_effect=first), mock.patch.object(follow.time, 'sleep'):
+            none = follow.read_follow_up(mock.Mock(), {'found': False, 'at': '', 'by': ''})
+            empty = follow.read_follow_up(mock.Mock(), {'found': True, 'at': '', 'by': ''})
+            noted = follow.read_follow_up(mock.Mock(), {'found': True, 'at': '2026-11-10 12:29:39', 'by': 'user c'})
+        self.assertEqual((none['ok'], none['rows'], none['why']), (True, [], ''))
+        self.assertTrue(empty['ok'])
+        self.assertEqual((noted['ok'], noted['why']), (False, 'the Follow up panel shows a note and the Follow Up Logs window showed no row'))
+        read = {**self.GOOD, 'header': {'claim_date': '2025-07-16', 'service_date': '2025-07-15', 'status': 'ERA PAYER DENIED'},
+                'box': {'found': False, 'at': '', 'by': ''}, reader.FOLLOW_UP: none}
+        self.assertEqual(reader.whole(read), '')
+        item = reader.snapshot({'claim_id': '4', 'status': 'ERA PAYER DENIED', 'dos': '07/15/2025'}, read, '2026-12-17 10:00:00 UTC')
+        r = watch.assess(item, date(2026, 12, 17), CFG)
+        self.assertEqual((r['read'], r['alert'], r['notes']), (True, watch.NEVER_FOLLOWED_UP, 0))
+
+    def test_rows_under_a_panel_with_no_box_is_not_a_reading(self):
+        fake = mock.Mock()
+        rows = [{'at': '2026-11-10 12:29:39', 'by': 'user c', 'action': '', 'note_chars': 5}]
+
+        def first(page, script, want):
+            if follow.OPEN_JS in script:
+                return 'clicked', fake
+            return {'open': True, 'rows': rows, 'heads': [], 'has_columns': True}, fake
+        fake.evaluate.return_value = 'no window'
+        with mock.patch.object(follow, '_first', side_effect=first), mock.patch.object(follow.time, 'sleep'):
+            got = follow.read_follow_up(mock.Mock(), {'found': False, 'at': '', 'by': ''})
+        self.assertFalse(got['ok'])
+        self.assertIn('no Last Updated By box', got['why'])
 
     def test_the_box_and_the_latest_row(self):
         rows = [{'at': '2026-04-13 12:49:40', 'by': 'user b', 'action': '', 'note_chars': 30}, {'at': '2026-11-10 12:29:39', 'by': 'user c', 'action': '', 'note_chars': 12}]

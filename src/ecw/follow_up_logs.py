@@ -173,8 +173,15 @@ def read_header(page, wait_s=6.0):
 
 def read_box(page):
     """The "Last Updated By" box → {'found', 'by', 'at', 'note_chars'}.
-    found False: the box is not on the screen (not the same as an empty one)."""
-    got, _ctx = _first(page, _fu_js(BOX_JS), lambda g: bool(g and g.get('found')))
+    found False: there is no box under the panel — a claim with no note."""
+    got = None
+    # The panel is drawn a moment after the header: "not there" is said only
+    # after it has been looked for more than once.
+    for _ in range(4):
+        got, _ctx = _first(page, _fu_js(BOX_JS), lambda g: bool(g and g.get('found')))
+        if got:
+            break
+        time.sleep(0.5)
     if not got:
         return {'found': False, 'by': '', 'at': '', 'note_chars': 0}
     return {'found': True, 'by': got.get('by') or '', 'at': stamp(got.get('at')), 'note_chars': int(got.get('note_chars') or 0)}
@@ -185,8 +192,10 @@ def read_follow_up(page, box=None, wait_s=8.0):
 
     The window has no count of its own, so the box under the panel is what
     says whether it was read whole: a box with a note and a window with no
-    row is a window that was not read (ok False). No row and no note in the
-    box: the claim was never followed up — eCW saying so in two places."""
+    row is a window that was not read (ok False), and so is a window with
+    rows under a panel with no box. No row, and no box or an empty one: the
+    claim was never followed up — eCW saying so in two places. (eCW draws
+    the box only once the claim has a note: claim 4, 2026-12-17.)"""
     out = {'ok': False, 'rows': [], 'why': '', 'closed': False}
     clicked, ctx = None, None
     until = time.time() + 5.0
@@ -220,8 +229,8 @@ def read_follow_up(page, box=None, wait_s=8.0):
             out['why'] = f"the window's columns were not recognised: {got.get('heads')}"
         elif box and box.get('found') and box.get('at') and not rows:
             out['why'] = 'the Follow up panel shows a note and the Follow Up Logs window showed no row'
-        elif box is not None and not box.get('found'):
-            out['why'] = 'the Last Updated By box was not on the screen to check the window against'
+        elif box is not None and not box.get('found') and rows:
+            out['why'] = 'the Follow Up Logs window shows notes and the Follow up panel shows no Last Updated By box'
         else:
             out['ok'] = True
     finally:
