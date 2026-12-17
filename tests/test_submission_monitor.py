@@ -48,46 +48,50 @@ CLAIM_65_SENT = [
     ('01-14-2026 03:02:22', 'Paper Submission to PAYER A'),
     ('11-25-2025 02:04:20', 'Paper Submission to PAYER A'),
 ]
-# Claims 2, 4 and 7. The section gives what was found on each, not their
-# rows, so these are rows of that shape — the facts are the probe's, the
-# times are stand-ins:
-#   2: Settled; first status empty; no Claim Submission radio.
-#   4: "Changed from X to Y" in lower case with no colon; first status
-#      empty; no Claim Submission radio.
-#   7: first status empty; four sendings — three electronic to Blue Cross
-#      California and one on paper to Blue Shield of California on 11-05-2025.
+# Claims 2, 4 and 7: their rows as the second probe read them (2026-12-16),
+# newest first. Date/Time · who ("support" is eCW's own user) · description.
 CLAIM_2 = [
-    ('09-30-2025 16:20:11', 'Changed From: Payment Posting to Settled'),
-    ('09-29-2025 10:02:40', 'Changed From: Insurance Accepted to Payment Posting'),
-    ('08-12-2025 23:04:02', 'Changed From: Clearinghouse Accepted to Insurance Accepted'),
-    ('08-12-2025 23:03:51', 'Changed From: Submitted to Clearinghouse Accepted'),
-    ('08-12-2025 11:15:09', 'Changed From: Pending to Submitted'),
-    ('08-05-2025 21:00:07', 'Changed From: to Pending'),
+    ('07-06-2026 11:32:23', 'user', 'Changed From: Rule Engine Error to Settled'),
+    ('07-02-2025 10:32:46', 'user', 'Changed From: Patient to Rule Engine Error'),
+    ('07-02-2025 10:32:45', 'user', 'Changed From: to Patient'),
 ]
 CLAIM_4 = [
-    ('11-18-2025 09:41:00', 'Changed from In Process to Appeals sent via Portal'),
-    ('10-02-2025 14:05:33', 'Changed from Insurance Rejected to In Process'),
-    ('08-13-2025 23:05:10', 'Changed From: Clearinghouse Accepted to Insurance Rejected'),
-    ('08-13-2025 23:05:01', 'Changed From: Submitted to Clearinghouse Accepted'),
-    ('08-13-2025 11:20:45', 'Changed From: Pending to Submitted'),
-    ('08-05-2025 21:00:09', 'Changed From: to Pending'),
+    ('10-01-2026 02:10:02', 'user', 'Changed from Patient to ERA PAYER DENIED'),
+    ('08-08-2025 02:56:49', 'user', 'Changed From: Ready to Submit (Electronic) to Patient'),
+    ('07-16-2025 11:20:29', 'user', 'Changed From: Pending With Errors to Ready to Submit (Electronic)'),
+    ('07-16-2025 11:18:07', 'user', 'Changed From: Pending to Pending With Errors'),
+    ('07-16-2025 11:17:48', 'user', 'Changed From: to Pending'),
 ]
 CLAIM_7 = [
-    ('12-02-2025 23:02:10', 'Changed From: Clearinghouse Accepted to Insurance Accepted'),
-    ('12-02-2025 23:02:01', 'Changed From: Submitted to Clearinghouse Accepted'),
-    ('12-02-2025 11:10:30', 'Changed From: Ready to Submit (Electronic) to Submitted'),
-    ('08-06-2025 21:00:12', 'Changed From: to Pending'),
+    ('12-29-2025 23:09:39', 'user', 'Changed From: In Process to Patient'),
+    ('12-10-2025 12:09:56', 'user', 'Changed From: Submitted to In Process'),
+    ('11-05-2025 01:32:47', 'user', 'Changed From: To Coding Team to Submitted'),
+    ('10-30-2025 11:03:59', 'user', 'Changed From: Insurance Rejected to To Coding Team'),
+    ('10-29-2025 23:03:28', 'support', 'Changed From: Clearinghouse Accepted to Insurance Rejected'),
+    ('10-29-2025 23:03:18', 'support', 'Changed From: Submitted to Clearinghouse Accepted'),
+    ('10-29-2025 11:00:56', 'user', 'Changed From: Ready to Submit (Electronic) to Submitted'),
+    ('10-29-2025 00:43:26', 'user', 'Changed From: Clearinghouse Accepted to Ready to Submit (Electronic)'),
+    ('09-23-2025 23:09:17', 'support', 'Changed From: Submitted to Clearinghouse Accepted'),
+    ('09-23-2025 11:00:10', 'user', 'Changed From: Ready to Submit (Electronic) to Submitted'),
+    ('09-23-2025 10:37:26', 'user', 'Changed From: Clearinghouse Accepted to Ready to Submit (Electronic)'),
+    ('08-18-2025 23:06:40', 'support', 'Changed From: Submitted to Clearinghouse Accepted'),
+    ('08-18-2025 11:02:18', 'user', 'Changed From: Ready to Submit (Electronic) to Submitted'),
+    ('08-18-2025 00:48:49', 'user', 'Changed From: Pending With Errors to Ready to Submit (Electronic)'),
+    ('08-08-2025 03:07:26', 'user', 'Changed From: Pending to Pending With Errors'),
+    ('07-28-2025 03:39:34', 'user', 'Changed From: Pending With Errors to Pending'),
+    ('07-22-2025 21:00:23', 'user', 'Changed From: Pending to Pending With Errors'),
+    ('07-22-2025 21:00:08', 'user', 'Changed From: to Pending'),
 ]
 CLAIM_7_SENT = [
-    ('12-02-2025 11:10:32', 'Electronic Submission to Blue Cross California'),
-    ('11-05-2025 02:03:15', 'Paper Submission to Blue Shield of California'),
-    ('09-20-2025 11:04:50', 'Electronic Submission to Blue Cross California'),
-    ('08-14-2025 11:02:19', 'Electronic Submission to Blue Cross California'),
+    ('11-05-2025 01:32:50', 'user', 'Paper Submission to Blue Shield of California'),
+    ('10-29-2025 11:00:56', 'user', 'Electronic Submission to Blue Cross California'),
+    ('09-23-2025 11:00:10', 'user', 'Electronic Submission to Blue Cross California'),
+    ('08-18-2025 11:02:19', 'user', 'Electronic Submission to Blue Cross California'),
 ]
 
 
 def rows_of(pairs):
-    return [{'at': a, 'user': 'someone (su)', 'text': t} for a, t in pairs]
+    return [{'at': p[0], 'user': 'someone (su)' if len(p) == 2 else p[1], 'text': p[-1]} for p in pairs]
 
 
 class TheDescriptionIsCutWhereBothSidesAreStatuses(unittest.TestCase):
@@ -189,42 +193,51 @@ class Claim65(unittest.TestCase):
 
 
 class Claims2And4And7(unittest.TestCase):
-    """What the second probe found on the three other claims."""
+    """The three other claims of the probe, on 12-16-2026 at the clinic."""
 
     def _a(self, status, pairs, sent=None, found=True):
         read = {'Claim Status': {'found': True, 'rows': rows_of(pairs), 'total': len(pairs), 'complete': True},
                 'Claim Submission': {'found': found, 'rows': rows_of(sent or []), 'total': len(sent or []) if found else None, 'complete': found}}
+        self.assertEqual(reader.whole(read), '')
         item = reader.snapshot({'claim_id': '0', 'status': status}, read, 'now')
         return rules.assess(item, date(2026, 12, 16), TAT), item
 
-    def test_claim_2_settled_and_without_a_submission_log(self):
+    def test_claim_2_settled_closed_and_never_sent(self):
         a, item = self._a('Settled', CLAIM_2, found=False)
         self.assertEqual((a['status'], a['closed'], a['overdue'], a['days_over'], a['tat_text']), ('Settled', True, False, 0, 'closed'))
-        self.assertEqual(a['last_change_at'], '2025-09-30 16:20:11', 'its dates are still shown')
-        self.assertEqual((item['submission_log_found'], item['submission_rows'], item['sent_count']), (False, 0, 0))
-        self.assertEqual((a['sent_at'], a['sent_source'], a['sent_channel']), ('2025-08-12 11:15:09', 'Claim Status', ''),
-                         'no Claim Submission log: the date sent is the change to Submitted, with no channel')
+        self.assertEqual((a['last_change_at'], a['last_change_from']), ('2026-07-06 11:32:23', 'Rule Engine Error'))
+        self.assertEqual((item['status_rows'], item['submission_log_found'], item['submission_rows']), (3, False, 0))
+        self.assertEqual((a['submitted_at'], a['ch_accepted_at'], a['sent_at'], a['sent_channel']), ('', '', '', ''), 'it never went to Submitted')
+        self.assertEqual((item['status_log'][0]['from'], item['status_log'][0]['to']), ('', 'Patient'), 'its first status')
         self.assertEqual(a['exceptions'], [])
 
-    def test_claim_4_lower_case_and_an_empty_first_status(self):
-        a, item = self._a('Appeals sent via Portal', CLAIM_4, found=False)
+    def test_claim_4_lower_case_business_days_and_never_sent(self):
+        a, item = self._a('ERA PAYER DENIED', CLAIM_4, found=False)
         self.assertEqual(item['unparsed'], [])
-        self.assertEqual((item['status_log'][0]['from'], item['status_log'][0]['to']), ('', 'Pending'))
-        self.assertEqual((item['last_change_from'], item['last_change_to']), ('In Process', 'Appeals sent via Portal'))
-        self.assertEqual((a['days_in_status'], a['tat_limit'], a['overdue'], a['days_over'], a['exceptions']), (393, 30, True, 363, []))
-        self.assertEqual(item['submission_rows'], 0)
+        self.assertEqual((item['last_change_from'], item['last_change_to'], a['last_change_at']), ('Patient', 'ERA PAYER DENIED', '2026-10-01 02:10:02'),
+                         '"Changed from", lower case and no colon')
+        self.assertEqual((a['days_in_status'], a['tat_text'], a['tat_limit'], a['tat_type']), (76, '3-5 business days', 5, 'business'))
+        self.assertEqual((a['days_counted'], a['overdue'], a['days_over']), (54, True, 49), 'fifty-four business days against five')
+        self.assertEqual((a['submitted_at'], a['ch_accepted_at'], a['sent_at']), ('', '', ''))
+        self.assertEqual(a['exceptions'], [])
 
-    def test_claim_7_four_sendings_three_electronic_one_on_paper(self):
-        a, item = self._a('Insurance Accepted', CLAIM_7, CLAIM_7_SENT)
+    def test_claim_7_sent_four_times_the_last_on_paper(self):
+        a, item = self._a('Patient', CLAIM_7, CLAIM_7_SENT)
+        self.assertEqual((item['status_rows'], item['submission_rows'], item['unparsed']), (18, 4, []))
+        self.assertEqual((a['status'], a['last_change_at'], a['days_in_status']), ('Patient', '2025-12-29 23:09:39', 352))
+        self.assertEqual((a['tat_text'], a['overdue']), ('2 Business Days', True))
+        self.assertEqual((a['submitted_at'], a['submitted_first_at'], a['submit_cycles']), ('2025-11-05 01:32:47', '2025-08-18 11:02:18', 4))
+        self.assertEqual((a['ch_accepted_at'], a['ch_accepted_first_at']), ('2025-10-29 23:03:18', '2025-08-18 23:06:40'))
+        self.assertEqual((a['sent_at'], a['sent_channel'], a['sent_source'], item['sent_last_payer']),
+                         ('2025-11-05 01:32:50', 'paper', 'Claim Submission', 'Blue Shield of California'))
         sent = item['submission_log']
-        self.assertEqual(len(sent), 4)
-        self.assertEqual([e['channel'] for e in sent].count('electronic'), 3)
-        paper = [e for e in sent if e['channel'] == 'paper']
-        self.assertEqual([(e['at'][:10], e['payer']) for e in paper], [('2025-11-05', 'Blue Shield of California')])
+        self.assertEqual([e['channel'] for e in sent], ['electronic', 'electronic', 'electronic', 'paper'])
         self.assertEqual({e['payer'] for e in sent if e['channel'] == 'electronic'}, {'Blue Cross California'})
-        self.assertEqual((a['sent_at'], a['sent_channel'], a['sent_first_at'], a['sent_source']),
-                         ('2025-12-02 11:10:32', 'electronic', '2025-08-14 11:02:19', 'Claim Submission'))
-        self.assertEqual((a['submitted_at'], a['submit_cycles']), ('2025-12-02 11:10:30', 1))
+        self.assertEqual(item['last_change_user'], 'user')
+        self.assertEqual(a['exceptions'], [])
+        shuffled = list(CLAIM_7)
+        random.Random(7).shuffle(shuffled)
+        self.assertEqual(self._a('Patient', shuffled, CLAIM_7_SENT)[0], a)
 
 
 class AFinishedClaimIsNeverOverdue(unittest.TestCase):
@@ -308,9 +321,10 @@ class TheOtherCases(unittest.TestCase):
     def test_business_days(self):
         # Friday 12-11 → Wednesday 12-16: three business days; the limit is 5.
         a = self._a('Insurance Rejected', [('12-11-2026 10:00:00', 'Changed From: Submitted to Insurance Rejected')])
-        self.assertEqual((a['days_in_status'], a['tat_type'], a['overdue']), (3, 'business', False))
+        self.assertEqual((a['days_in_status'], a['days_counted'], a['tat_type'], a['overdue']), (5, 3, 'business', False),
+                         'five days by the calendar, three of them business days')
         a = self._a('Insurance Rejected', [('12-01-2026 10:00:00', 'Changed From: Submitted to Insurance Rejected')])
-        self.assertEqual((a['days_in_status'], a['overdue'], a['days_over']), (11, True, 6))
+        self.assertEqual((a['days_in_status'], a['days_counted'], a['overdue'], a['days_over']), (15, 11, True, 6))
         self.assertEqual(rules.business_days(date(2026, 12, 11), date(2026, 12, 14), {date(2026, 12, 14)}), 0, 'a holiday is not counted')
 
     def test_no_tat_is_said_not_guessed(self):
@@ -387,7 +401,7 @@ class _Ctx:
 
 
 def _log_rows(kind, pairs):
-    return [{'type': kind, 'at': a, 'user': 'someone (su)', 'text': t, 'total': '', 'from_scope': True} for a, t in pairs]
+    return [{'type': kind, 'at': p[0], 'user': 'someone (su)', 'text': p[-1], 'total': '', 'from_scope': True} for p in pairs]
 
 
 class TheLogsAreReadUnderTheRadioAskedFor(unittest.TestCase):
@@ -424,6 +438,33 @@ class TheLogsAreReadUnderTheRadioAskedFor(unittest.TestCase):
         sub = logs.read_log(ctx, 'Claim Submission')
         self.assertEqual((sub['found'], sub['rows'], sub['other_type'], sub['complete'], sub['radio_on']), (True, [], 15, False, False),
                          'the click did not take: the rows on the screen say Claim Status, and none is believed')
+
+    def test_the_rows_own_cell_says_its_log_type_not_the_scope(self):
+        # Second run on eCW: 15 rows of 15 were on the screen and every one
+        # was left out — the scope's LogType is not the words of the cell.
+        rows = _log_rows('Claim Status', CLAIM_65)
+        for r in rows:
+            r.update(scope_type='ClaimStatus_7', category='Billing', action='U')
+        st = logs.read_log(_Ctx({'Claim Status': rows}), 'Claim Status')
+        self.assertEqual((len(st['rows']), st['other_type'], st['complete'], st['all_left_out']), (15, 0, True, False))
+        self.assertEqual(st['seen'], {'type': 'Claim Status', 'scope_type': 'ClaimStatus_7', 'category': 'Billing', 'action': 'U'})
+        self.assertTrue(logs.row_is({'type': ' claim  status '}, 'Claim Status'), 'case and spaces do not matter')
+        self.assertTrue(logs.row_is({'type': '', 'scope_type': 'CLAIMSTATUS'}, 'Claim Status'), 'no cell: the scope is asked')
+        self.assertTrue(logs.row_is({'type': '', 'scope_type': '5', 'category': 'Claim Status'}, 'Claim Status'))
+        self.assertFalse(logs.row_is({'type': 'Claim Submission', 'scope_type': 'Claim Status'}, 'Claim Status'), 'the cell is what the screen shows')
+        self.assertFalse(logs.row_is({'type': '', 'scope_type': ''}, 'Claim Status'), 'a row that says nothing is not taken')
+
+    def test_every_row_left_out_is_a_reading_error_and_says_what_it_saw(self):
+        rows = _log_rows('Claim Status', CLAIM_65)
+        for r in rows:
+            r.update(type='Estado', scope_type='CS', category='X')
+        st = logs.read_log(_Ctx({'Claim Status': rows}), 'Claim Status')
+        self.assertEqual((st['rows'], st['other_type'], st['all_left_out'], st['complete']), ([], 15, True, False))
+        why = reader.whole({'Claim Status': st, 'Claim Submission': {'found': False}})
+        self.assertIn('a reading error', why)
+        self.assertIn("all 15 row(s)", why)
+        self.assertIn("'Estado'", why)
+        self.assertIn("'CS'", why)
 
     def test_a_radio_that_does_not_look_checked_does_not_empty_a_good_read(self):
         # The first run on eCW: the rows were there, each saying its own Log
