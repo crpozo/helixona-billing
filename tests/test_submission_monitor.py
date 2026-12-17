@@ -466,6 +466,24 @@ class TheLogsAreReadUnderTheRadioAskedFor(unittest.TestCase):
         self.assertIn("'Estado'", why)
         self.assertIn("'CS'", why)
 
+    def test_two_rows_that_say_the_same_are_two_rows(self):
+        # The batch of 2026-12-16: "Claim Submission: 2 row(s) read of 4" on
+        # nine claims, the same number at each of the three tries. Claim 65
+        # has two sendings at 02-06-2026 13:22:34 with the same words.
+        sent = [CLAIM_65_SENT[0], CLAIM_65_SENT[0], CLAIM_65_SENT[1], CLAIM_65_SENT[1]]
+        rows = _log_rows('Claim Submission', sent)
+        sub = logs.read_log(_Ctx({'Claim Status': [], 'Claim Submission': rows}), 'Claim Submission')
+        self.assertEqual((len(sub['rows']), sub['total'], sub['complete']), (4, 4, True), 'told apart by where they stand')
+        for i, r in enumerate(rows):
+            r['id'] = f'object:{90 + i}'
+        sub = logs.read_log(_Ctx({'Claim Status': [], 'Claim Submission': rows}), 'Claim Submission')
+        self.assertEqual((len(sub['rows']), sub['complete']), (4, True), 'and by their id in the scope')
+        item = reader.snapshot({'claim_id': '65', 'status': 'Insurance Accepted'},
+                               {'Claim Status': {'found': True, 'rows': rows_of(CLAIM_65), 'total': 15, 'complete': True}, 'Claim Submission': sub}, 'now')
+        self.assertEqual((item['submission_rows'], item['sent_count']), (4, 4))
+        # The same row met again on a later page (a Next that did not turn) is still one.
+        self.assertIn("key = ('id', r['id']) if r.get('id') else ('at', n, idx)", open(os.path.join(ROOT, 'src', 'ecw', 'billing_logs.py'), encoding='utf-8').read())
+
     def test_a_radio_that_does_not_look_checked_does_not_empty_a_good_read(self):
         # The first run on eCW: the rows were there, each saying its own Log
         # Type, and all were thrown away because the radio did not show as on.

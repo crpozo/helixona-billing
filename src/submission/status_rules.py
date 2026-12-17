@@ -219,14 +219,13 @@ def status_entries(rows, known=None):
 
 
 def submission_entries(rows):
-    seen, out = set(), []
+    out = []
     for r in rows or []:
+        # Every row is an entry: two sendings in the same second with the
+        # same words are two sendings (the reader tells rows apart by their
+        # id, not here by their words).
         at = parse_dt(r.get('at'))
         text = re.sub(r'\s+', ' ', str(r.get('text') or '')).strip()
-        key = (iso(at) or str(r.get('at')), text)
-        if key in seen:
-            continue
-        seen.add(key)
         got = parse_submission(text)
         out.append({'at': iso(at), 'user': r.get('user') or '', 'text': text, 'channel': got['channel'], 'payer': got['payer'], 'ok': got['ok'] and at is not None})
     out.sort(key=lambda e: e['at'])

@@ -1394,6 +1394,7 @@ body.rail-open .main > .task-panel{transform:none;box-shadow:-18px 0 50px rgba(3
                 <option value="check_test_one" data-bot="eob">🧪 Test of 1: one Blue Shield check vs SharePoint vs eCW</option>
               </optgroup>
               <optgroup label="📮 Submission · B02" data-bot="claimlogs">
+                <option value="surveillance_probe" data-bot="claimlogs">🔎 B04 probe: claim header and Follow Up Logs on a few claims (reads only)</option>
                 <option value="claim_logs_sync" data-bot="claimlogs">📮 Read claims and their Billing Logs (reads only)</option>
               </optgroup>
               <optgroup label="🗂️ Encounters · B00" data-bot="encounters">
@@ -1692,6 +1693,12 @@ window.scrollToEl = function(sel){
                 ecw: true,
                 send: false,
                 test_to: ""
+            }, null, 2),
+            surveillance_probe: JSON.stringify({
+                since: "07/01/2025",
+                claims: ["9349", "2524", "4886"],
+                extra: 2,
+                note: "B04 phase 0. Reads only: on each claim, its header (Claim Date), the Last Updated By box, the Follow up panel's Logs window, and its Billing Logs; closes with Close and Cancel. The answers are in the log, on lines that start with B04-PROBE."
             }, null, 2),
             claim_logs_sync: JSON.stringify({
                 since: "07/01/2025",
@@ -4325,7 +4332,7 @@ window.scrollToEl = function(sel){
         // away, so each tab carries a dot (amber = running, green = finished,
         // red = finished with errors), the Run panel says it in one line, and
         // a small notice appears when a run ends and closes by itself.
-        const TASK_NAMES = { claim_logs_sync: 'Claim logs', submission_probe: 'B02 probe', encounter_claims: 'Encounters to claims', b10_daily: 'Daily run', eob_post: 'Payment entry', check_reconcile: 'Check reconciliation',
+        const TASK_NAMES = { surveillance_probe: 'B04 probe', claim_logs_sync: 'Claim logs', submission_probe: 'B02 probe', encounter_claims: 'Encounters to claims', b10_daily: 'Daily run', eob_post: 'Payment entry', check_reconcile: 'Check reconciliation',
             check_test_one: 'Test of one check', claim_denials: 'Denials review', claim_priority: 'Prioritization',
             patient_check_reminders: 'Reminders', bs_missing_docs: 'Get documentation', blueshield_submissions: 'Upload to Blue Shield',
             ecw_status_update: 'eCW status update' };
