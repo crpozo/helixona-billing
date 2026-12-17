@@ -162,7 +162,10 @@ ROWS_JS = r"""() => {
             at: at >= 0 ? cells[at] : scopeAt, scope_at: scopeAt,
             user: pick('UserName', 'userName') || (at >= 0 ? (cells[at + 1] || '') : ''),
             text: (pick('desc', 'Desc', 'description') || (at >= 0 ? (cells[at + 2] || '') : '')).replace(/\s+/g, ' ').trim(),
-            total: pick('totalCount', 'TotalCount'), from_scope: !!obj});
+            total: pick('totalCount', 'TotalCount'), from_scope: !!obj,
+            // What makes this row itself and not another with the same
+            // words: its id in the scope, else Angular's own key for it.
+            id: pick('Id', 'id', 'ID', 'logId', 'LogId', 'logID') || (obj && obj.$$hashKey ? String(obj.$$hashKey) : '')});
     }
     const pg = pagerOf(root);
     return {open: true, scoped, rows, total: pg.total, page: pg.page, pages: pg.pages, next: pg.nextOn};
@@ -336,7 +339,7 @@ def read_log(ctx, log_type):
         if total is None:
             t = str(got.get('total') or '').replace(',', '')
             total = int(t) if t.isdigit() else None
-        for r in got.get('rows', []):
+        for idx, r in enumerate(got.get('rows', [])):
             if not out['seen']:
                 # Once per reading: what the first row says its type is, in
                 # the cell and in the scope. Names of log types, no more.
@@ -344,7 +347,12 @@ def read_log(ctx, log_type):
             if not row_is(r, log_type):
                 out['other_type'] += 1      # another Log Type's row, or one that does not say
                 continue
-            key = (r.get('at'), r.get('user'), r.get('text'))
+            # A row is itself by its id in the scope, or by where it stands
+            # (page, place) — never by what it says: two sendings in the
+            # same second with the same words are two entries (claim 65 has
+            # them; the batch of 2026-12-16 read "2 of 4" on nine claims
+            # for taking such rows as one).
+            key = ('id', r['id']) if r.get('id') else ('at', n, idx)
             if key in seen:
                 continue
             seen.add(key)

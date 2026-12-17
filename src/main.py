@@ -11731,6 +11731,28 @@ def process_message(message: dict, aws_client: AWSClient):
             if holder.get('manager'):
                 holder['manager'].stop()
 
+    elif task_type == 'surveillance_probe':
+        # B04, phase 0: a claim's header, its Follow up panel and its Follow
+        # Up Logs, on a handful of claims (src/surveillance/probe.py,
+        # docs/b04). Read-only; answers go to the log.
+        logger.info("═══ B04 probe — claim header and Follow Up Logs, read-only ═══")
+        from src.surveillance.probe import run_surveillance_probe
+        holder = {}
+
+        def get_page():
+            if not holder.get('manager'):
+                holder['manager'] = BrowserManager().start(proxy_config=None)
+            return holder['manager'].new_page()
+
+        try:
+            run_surveillance_probe(aws_client, body, login=_perform_ecw_login, get_page=get_page,
+                                   open_claim=_open_claim_popup_via_lookup, close_claim=_close_claim_popup)
+        except Exception as e:
+            logger.error(f"B04 probe failed: {e}")
+        finally:
+            if holder.get('manager'):
+                holder['manager'].stop()
+
     elif task_type == 'submission_probe':
         # B02, phase 0: what the Claims screen and a claim's Billing Logs
         # look like, on a handful of claims (src/submission/probe.py,
