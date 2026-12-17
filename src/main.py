@@ -11731,6 +11731,54 @@ def process_message(message: dict, aws_client: AWSClient):
             if holder.get('manager'):
                 holder['manager'].stop()
 
+    elif task_type == 'b10_probe_uhc':
+        # B10 probe · G1: UnitedHealthcare's provider portal looked at
+        # (src/b10/probe_uhc.py, docs/b10). Read-only; a verification step is
+        # never attempted. The browser profile is UHC's own, so the portal's
+        # 30 days of a trusted device stay with it and not with eCW's.
+        logger.info("═══ B10 probe — UHC's portal, read-only ═══")
+        from src.b10.probe_uhc import run_uhc_probe, PROFILE
+        from src.ecw import browser as _browser
+        holder, own = {}, _browser.PROFILE_DIR
+
+        def get_page():
+            if not holder.get('manager'):
+                _browser.PROFILE_DIR = _browser.profile_dir_for(PROFILE)
+                try:
+                    holder['manager'] = BrowserManager().start(proxy_config=None)
+                finally:
+                    _browser.PROFILE_DIR = own
+            return holder['manager'].new_page()
+
+        try:
+            run_uhc_probe(aws_client, body, get_page=get_page)
+        except Exception as e:
+            logger.error(f"B10 UHC probe failed: {e}")
+        finally:
+            _browser.PROFILE_DIR = own
+            if holder.get('manager'):
+                holder['manager'].stop()
+
+    elif task_type == 'b10_probe_era':
+        # B10 probe · G7: Billing → ERA, the unposted 835s counted by payer
+        # and by age (src/b10/probe_era.py). Read-only: E-post is not pressed.
+        logger.info("═══ B10 probe — eCW's unposted ERAs, read-only ═══")
+        from src.b10.probe_era import run_era_probe
+        holder = {}
+
+        def get_page():
+            if not holder.get('manager'):
+                holder['manager'] = BrowserManager().start(proxy_config=None)
+            return holder['manager'].new_page()
+
+        try:
+            run_era_probe(aws_client, body, login=_perform_ecw_login, get_page=get_page)
+        except Exception as e:
+            logger.error(f"B10 ERA probe failed: {e}")
+        finally:
+            if holder.get('manager'):
+                holder['manager'].stop()
+
     elif task_type == 'reimbursement_review':
         # B09, phase B09A: the reimbursement rules over what the B06 stored,
         # kept for the "Reimbursement" tab (src/reimbursement/run.py,
