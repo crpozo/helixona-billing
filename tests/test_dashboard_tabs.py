@@ -145,5 +145,18 @@ class White(unittest.TestCase):
         self.assertIn("if (ev.key === 'Enter' || ev.keyCode === 13) {", page, 'Enter still sends the PIN')
 
 
+class TheRunDrawerOpensOnlyFromItsButton(unittest.TestCase):
+    def test_closed_on_every_showing_of_the_page_and_not_there_when_closed(self):
+        import dashboard
+        h = dashboard.DASHBOARD_HTML
+        self.assertIn("window.addEventListener('pageshow', () => toggleRail(false));", h)
+        self.assertIn("document.addEventListener('DOMContentLoaded', () => toggleRail(false));", h)
+        self.assertEqual(h.count('toggleRail(true)'), 1, 'one thing opens it: the Run & log button')
+        self.assertIn('onclick="toggleRail(true)">Run &amp; log</button>', h)
+        closed = h.split('.main > .task-panel{position:fixed', 1)[1].split('}', 1)[0]
+        self.assertIn('visibility:hidden', closed)
+        self.assertIn('body.rail-open .main > .task-panel{transform:none;visibility:visible', h)
+        self.assertNotIn("classList.add('rail-open')", h)
+
 if __name__ == '__main__':
     unittest.main()
