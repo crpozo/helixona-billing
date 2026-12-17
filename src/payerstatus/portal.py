@@ -523,6 +523,66 @@ def dates_seen(got):
     return dict(sorted(seen.items())[:12])
 
 
+PATIENT_NUMBER_MIN = 4      # the portal's box refuses fewer characters
+WIDER_DAYS = 7              # the second look by name: this many days either side of the visit
+
+
+def find(page, claim_id, dos, last='', first=''):
+    """The payer's claims for one eCW claim → ((how it was found, the list)
+    or None, what each way tried came to). `dos` MM/DD/YYYY.
+
+    The ways, in order (2026-12-17, four probes):
+      1. "Patient number" = the eCW claim number, with the date of service —
+         no name is typed into the portal. Only with four characters or
+         more: the box refuses fewer.
+      2. last name + first name + the date of service (what the biller does).
+      3. the date of service alone, the rows told apart by the member.
+      4. the names, a week either side.
+      5. the names, no dates.
+    Whatever the way, a row counts only if its date of service is the
+    visit's. Nothing of the member is in what is returned."""
+    from datetime import timedelta
+    cid = str(claim_id)
+    want = rules.mdy(dos)
+    names = {'last': last, 'first': first} if last and first else None
+    wide = ((want - timedelta(days=WIDER_DAYS)).strftime('%m/%d/%Y'), (want + timedelta(days=WIDER_DAYS)).strftime('%m/%d/%Y'))
+    ways = [('Patient number = eCW claim number + the date of service', {'member': cid} if len(cid) >= PATIENT_NUMBER_MIN else 'short', (dos, dos), False),
+            ('last name + first name + the date of service', names, (dos, dos), False),
+            ('the date of service only, the rows then told apart by the member', {} if names else None, (dos, dos), True),
+            (f'last name + first name + {WIDER_DAYS} days either side', names, wide, False),
+            ('last name + first name, no dates — the rows told apart by their date of service', names, ('', ''), False)]
+    found, tried = None, []
+    for how, kw, (start, end), by_member in ways:
+        if kw is None:
+            tried.append({'way': how, 'result': 'no name in the ledger'})
+            continue
+        if kw == 'short':
+            tried.append({'way': how, 'result': f'not tried: the box wants {PATIENT_NUMBER_MIN} or more characters'})
+            continue
+        ts = time.time()
+        ran = search(page, start, end, **kw)
+        got = read_results(page, (last, first) if by_member else None) if ran['ran'] else {'rows': [], 'showing': '', 'none': False}
+        mine = for_this_visit(got, want)
+        if by_member:
+            mine = [r for r in mine if r.get('mine')]
+        verdict = ('not run: ' + ran['why']) if not ran['ran'] else 'the portal found none' if (not got['rows'] and (ran.get('none') or got.get('none'))) else \
+            f"{len(mine)} row(s) of this visit" + ('' if mine or not got['rows'] else ' — none of the rows is of this visit')
+        if ran['ran'] and ran.get('settled') is False:
+            verdict += ' · the list was still loading after 45 s'
+        tried.append({'way': how, 'boxes filled': ran['filled'], 'each value arrived': ran['arrived'], 'dates asked': ran['dates'],
+                      'date boxes when Search was pressed': ran.get('date boxes'), 'kind of date': ran.get('date kind'), 'drop-downs': ran.get('selects'),
+                      **({'boxes emptied first': ran['boxes emptied first']} if ran.get('boxes emptied first') else {}),
+                      **({'form loaded again': True} if ran.get('attempts', 1) > 1 else {}),
+                      'showing': got.get('showing') or '', 'rows on screen': len(got['rows']), 'result': verdict, 'seconds': round(time.time() - ts, 1),
+                      'ran': bool(ran['ran']),
+                      **({'dates of service on the list': dates_seen(got)} if got['rows'] and not mine else {}),
+                      **({'form says': ran['form_errors']} if ran.get('form_errors') else {})})
+        if mine:
+            found = (how, {**got, 'rows': mine})
+            break
+    return found, tried
+
+
 def row_clicks(page, number):
     try:
         return page.evaluate(ROW_CLICKS_JS, number) or {}
