@@ -1579,6 +1579,8 @@ body[data-home] .shell > :not(.tb):not(.tabbar):not(#allbots-home){display:none 
               </optgroup>
               <optgroup label="⚖️ Reimbursement · B09" data-bot="reimbursement">
                 <option value="reimbursement_review" data-bot="reimbursement">⚖️ Check claims against the reimbursement rules (no portal, reads only)</option>
+                <option value="b10_probe_era" data-bot="reimbursement">🔎 B10 probe · ERA: the unposted 835s in eCW, by payer and age (reads only)</option>
+                <option value="b10_probe_uhc" data-bot="reimbursement">🔎 B10 probe · UHC: the portal's sign-in and Search PRA (reads only)</option>
               </optgroup>
               <optgroup label="🏦 Payer Status · B06" data-bot="payerstatus">
                 <option value="payer_status_review" data-bot="payerstatus">🏦 Look up claims in Blue Shield's portal and propose (reads only)</option>
@@ -1889,6 +1891,16 @@ window.scrollToEl = function(sel){
                 send: false,
                 test_to: ""
             }, null, 2),
+            b10_probe_era: JSON.stringify({
+                max_pages: 60,
+                note: "B10 probe, G7. Reads only: eCW → Billing → ERA with Posting Status UnPosted, every page. Says the list's columns, how many 835s are unposted, of which payers, how old and by which method. E-post is not pressed; no ERA is opened. Answers: log lines that start with B10-ERA."
+            }, null, 2),
+            b10_probe_uhc: JSON.stringify({
+                secret: "uhc_credentials",
+                days: 30,
+                open_one: true,
+                note: "B10 probe, G1. Reads only, in a browser profile of its own. Step 0: says whether the credentials exist in Secrets Manager (prod/helixona/uhc_credentials with username and password); without them it opens the sign-in page, types nothing and stops. Step 1: signs in — each field typed once — and says the state. If the portal asks for a verification (the phone call), it is NOT attempted and the probe stops. Steps 2-3: Claims and Payments → Search PRA, payment date over the last 30 days, the list's columns, and the fields of one PRA by presence and shape. Nothing is saved. Answers: log lines that start with B10-UHC."
+            }, null, 2),
             reimbursement_review: JSON.stringify({
                 claims: ["136", "2524", "4886"],
                 named_only: true,
@@ -2086,6 +2098,14 @@ window.scrollToEl = function(sel){
              desc: 'The same batch over every finalized claim, also the ones already checked. For after data/reimbursement.json changes (vitamin C amounts, administration codes, the threshold). A person’s decision stays where the bot’s result did not change.',
              payload: {redo: true}},
         ];
+        ACTIONS.reimbursement.push(
+            {icon: '🔎', title: 'B10 probe · ERA (unposted 835s in eCW)', task: 'b10_probe_era',
+             desc: 'Looks at eCW → Billing → ERA with Posting Status UnPosted and reads every page: the columns, how many 835s nobody posted, of which payers, how old. Reads only — E-post is not pressed. Answers in the log, on lines that start with B10-ERA.',
+             payload: {max_pages: 60}},
+            {icon: '🔎', title: 'B10 probe · UHC (sign-in and Search PRA)', task: 'b10_probe_uhc',
+             desc: 'Tries UnitedHealthcare’s provider portal in a browser profile of its own and says where it got: inside, the sign-in form, or a verification step — which it does NOT attempt. Without credentials in Secrets Manager it types nothing. Inside, it reads the PRA list of the last 30 days and the fields of one PRA; nothing is saved. Answers in the log, on lines that start with B10-UHC.',
+             confirm: 'This tries to sign in to UnitedHealthcare’s provider portal with the credentials in Secrets Manager (each field typed once). If the portal asks for the verification call, the bot stops without attempting it. Continue?',
+             payload: {secret: 'uhc_credentials', days: 30, open_one: true}});
         ACTIONS.payerstatus.push(
             {icon: '🧮', title: 'B09 check · reimbursement rules on these claims', task: 'reimbursement_check',
              desc: 'Phase 0 of the B09. Works out the three reimbursement rules on what the B06 already stored for the claims you name — no portal, no eCW, nothing written. A few seconds. The answers are in the log, on lines that start with B09-CHECK.',
@@ -5197,7 +5217,7 @@ window.scrollToEl = function(sel){
         // away, so each tab carries a dot (amber = running, green = finished,
         // red = finished with errors), the Run panel says it in one line, and
         // a small notice appears when a run ends and closes by itself.
-        const TASK_NAMES = { reimbursement_review: 'Reimbursement', reimbursement_check: 'B09 check', payer_status_review: 'Payer status', payer_status_probe: 'B06 probe', surveillance_probe: 'B04 probe', claim_logs_sync: 'Claim logs', submission_probe: 'B02 probe', encounter_claims: 'Encounters to claims', b10_daily: 'Daily run', eob_post: 'Payment entry', check_reconcile: 'Check reconciliation',
+        const TASK_NAMES = { b10_probe_era: 'B10 probe · ERA', b10_probe_uhc: 'B10 probe · UHC', reimbursement_review: 'Reimbursement', reimbursement_check: 'B09 check', payer_status_review: 'Payer status', payer_status_probe: 'B06 probe', surveillance_probe: 'B04 probe', claim_logs_sync: 'Claim logs', submission_probe: 'B02 probe', encounter_claims: 'Encounters to claims', b10_daily: 'Daily run', eob_post: 'Payment entry', check_reconcile: 'Check reconciliation',
             check_test_one: 'Test of one check', claim_denials: 'Denials review', claim_priority: 'Prioritization',
             patient_check_reminders: 'Reminders', bs_missing_docs: 'Get documentation', blueshield_submissions: 'Upload to Blue Shield',
             ecw_status_update: 'eCW status update' };
@@ -5555,7 +5575,7 @@ def api_run_status():
         # A tab whose tasks run on another bot shows that bot's run — when
         # the run is one of its own tasks.
         host = routing.get('runs_as', bot)
-        mine = ('reimbursement_review', 'reimbursement_check') if bot == 'reimbursement' else ('payer_status_review',) if bot == 'payerstatus' else ('claim_logs_sync', 'surveillance_probe', 'submission_probe', 'payer_status_probe')
+        mine = ('reimbursement_review', 'reimbursement_check', 'b10_probe_era', 'b10_probe_uhc') if bot == 'reimbursement' else ('payer_status_review',) if bot == 'payerstatus' else ('claim_logs_sync', 'surveillance_probe', 'submission_probe', 'payer_status_probe')
         if host != bot and (bots.get(host) or {}).get('task') in mine:
             bots[bot] = bots[host]
     return jsonify({'bots': bots})
